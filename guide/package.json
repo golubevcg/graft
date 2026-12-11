@@ -1,0 +1,15 @@
+{
+  "name": "graft-guide",
+  "private": true,
+  "description": "Graft's website and user guide (VitePress).",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

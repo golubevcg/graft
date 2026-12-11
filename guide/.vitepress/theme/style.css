@@ -1,0 +1,92 @@
+/* Graft's teal (Theme in crates/graft-app/ui/common.slint). */
+:root {
+  --vp-c-brand-1: #1f6e5f;
+  --vp-c-brand-2: #2a8573;
+  --vp-c-brand-3: #1f6e5f;
+  --vp-c-brand-soft: rgb(31 110 95 / 0.12);
+}
+
+.dark {
+  --vp-c-brand-1: #8fdccb;
+  --vp-c-brand-2: #b3e9dd;
+  --vp-c-brand-3: #2a8573;
+  --vp-c-brand-soft: rgb(143 220 203 / 0.16);
+}
+
+.vp-doc img {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+}
+
+.vp-doc kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--vp-c-divider);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--vp-c-bg-soft);
+  font-family: var(--vp-font-family-base);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+/* Tables of settings and keys: the names on one line, the text at the top of its row. */
+.vp-doc td {
+  vertical-align: top;
+}
+
+.vp-doc td strong {
+  white-space: nowrap;
+}
+
+/* The home page: a heading, a sentence and a picture for each of the main ideas. */
+.tour {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* The same margins as the title above and the cards below. */
+@media (min-width: 640px) {
+  .tour {
+    padding: 0 48px;
+  }
+}
+
+@media (min-width: 960px) {
+  .tour {
+    padding: 0 64px;
+  }
+}
+
+.tour h2 {
+  margin: 96px 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 32px;
+  line-height: 40px;
+}
+
+.tour h2 .header-anchor {
+  display: none;
+}
+
+.tour p {
+  max-width: 620px;
+  margin: 12px 0 32px;
+  color: var(--vp-c-text-2);
+  font-size: 17px;
+}
+
+.tour p:has(img) {
+  max-width: none;
+  margin: 0;
+}
+
+.tour img {
+  width: 100%;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.08);
+}
+
+.more {
+  margin-top: 72px;
+}

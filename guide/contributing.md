@@ -54,6 +54,12 @@ The design is written down in the repository. Start with these:
 - [UI_SPEC.md](https://github.com/golubevcg/graft/blob/main/docs/UI_SPEC.md): sizes and colours.
 - [FILM.md](https://github.com/golubevcg/graft/blob/main/docs/FILM.md): the film model.
 
+## This guide
+
+The guide and the website are in `guide/`, made with [VitePress](https://vitepress.dev). You need
+[Node.js](https://nodejs.org). In `guide/`, run `npm install` once, then `npm run dev` to read it as you
+write. Every page has an **Edit this page on GitHub** link at the bottom.
+
 ## Contributing
 
 Bug reports are very welcome. For a problem with one photo, the file itself helps most, if you can

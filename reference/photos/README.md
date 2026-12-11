@@ -5,7 +5,7 @@ reserved. They are here to test and to show Graft, and may be used with it for t
 **not** covered by the code's licence (GPL 3.0).
 
 The same goes for the images made from them: those in `crates/graft-render/tests/golden/`, and
-the pictures in `guide/src/images/` that show them.
+the pictures in `guide/images/` that show them.
 
 Their white borders are part of the files. The camera RAW samples in `../raw/` are other
 people's, and in the public domain (CC0).

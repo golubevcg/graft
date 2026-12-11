@@ -3,7 +3,7 @@
 A branch is a second version of the edit that starts partway down the list. Use one to compare two
 ideas, or to blend them.
 
-![A branch with Black & White beside the main column, joined again by a Switch](images/branch.webp)
+![The dunes in black and white: a branch with Black & White and Film beside the main column, joined again by a Switch](images/branches.webp)
 
 ## Starting one
 

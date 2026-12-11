@@ -18,7 +18,7 @@ Your photos and exports are yours. The licence covers the program, not what you 
 | [wgpu](https://wgpu.rs) | the graphics card | MIT or Apache 2.0 |
 | [SQLite](https://www.sqlite.org) | the library | public domain |
 
-The [full list, with every licence's text](third-party-licences.html), covers the Rust packages too.
+The [full list, with every licence's text](third-party-licences.html){target="_self"}, covers the Rust packages too.
 
 ## The photos in this guide
 

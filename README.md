@@ -3,14 +3,22 @@
   <img alt="Graft" src="assets/icon/graft-lockup-light-bg.svg" height="72">
 </picture>
 
-A photo editor where every edit is a node in a short list that runs from top to bottom. The
-photo fills the window, and the nodes sit quietly beside it.
+**Branch the edit. Keep every idea.** Graft is a free photo editor where each step is a node in a short
+list that runs from top to bottom. Start a branch partway down to try another look, without losing the
+one you have. The photo fills the window, and the nodes sit quietly beside it.
 
-**[Guide](https://golubevcg.github.io/graft/)** · **[Download](https://github.com/golubevcg/graft/releases)** · **[Report a problem](https://github.com/golubevcg/graft/issues)**
+**[Guide](https://golubevcg.github.io/graft/)** · **[Download](https://github.com/golubevcg/graft/releases/latest)** · **[Report a problem](https://github.com/golubevcg/graft/issues)**
 
-![Graft with a photo of dunes open and its nodes on the right](guide/src/images/hero.webp)
+![Graft with a photo of dunes open and its nodes on the right](guide/images/hero.webp)
 
-## What it does
+## Try another look
+
+Point at a node and click its fork button. The branch gets a copy of every node below it: change a few,
+keep the rest. Then flip between the two with a **Switch**, or **Blend** them.
+
+![The dunes in black and white: a branch with Black & White and Film beside the main column, joined again by a Switch](guide/images/branches.webp)
+
+## What else it does
 
 - **Every step stays open.** Change the first node after the tenth, switch one off, or look at the
   photo halfway through.
@@ -20,7 +28,7 @@ photo fills the window, and the nodes sit quietly beside it.
 - **Film.** One node that exposes, develops and prints a film stock, with grain and halation.
 - **Presets** you can preview by pointing at them, then open and change.
 - **Masks** you paint, draw or pick by brightness or colour, and share between nodes.
-- **Branches** to keep two versions of an edit, blend them or switch between them.
+- **A loupe** to drag over the photo, and before and after side by side.
 - **Folders, groups, stars and flags** to sort your photos.
 - **Export** to JPEG, PNG or 16-bit TIFF, one photo or a whole folder.
 
@@ -76,7 +84,8 @@ Rust, with [wgpu](https://wgpu.rs) for the image work and [Slint](https://slint.
 
 [docs/PRODUCT.md](docs/PRODUCT.md) says how everything behaves,
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works inside, and
-[docs/FILM.md](docs/FILM.md) explains the film model. The user guide is in [guide/](guide/src).
+[docs/FILM.md](docs/FILM.md) explains the film model. The guide and website are in [guide/](guide)
+([VitePress](https://vitepress.dev): `npm install`, then `npm run dev` there).
 
 To release a version, set it in `Cargo.toml` and push a tag such as `v0.1.0`. GitHub builds all the
 downloads (`packaging/`) and leaves a draft release to try and publish.

@@ -17,8 +17,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MDBOOK: mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz
-  MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
   CARGO_ABOUT: cargo-about-0.9.3-x86_64-unknown-linux-musl
   CARGO_ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
 
@@ -29,27 +27,34 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The whole history, for the "last updated" dates.
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: guide/package-lock.json
       - name: Tools
         run: |
-          curl -sSfLO "https://github.com/rust-lang/mdBook/releases/download/v0.5.4/$MDBOOK"
           curl -sSfLO "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$CARGO_ABOUT.tar.gz"
-          echo "$MDBOOK_SHA256  $MDBOOK" | sha256sum -c -
           echo "$CARGO_ABOUT_SHA256  $CARGO_ABOUT.tar.gz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/tools"
-          tar xzf "$MDBOOK" -C "$RUNNER_TEMP/tools"
           tar xzf "$CARGO_ABOUT.tar.gz" -C "$RUNNER_TEMP/tools" --strip-components 1
           rustup toolchain install stable --profile minimal && rustup default stable
       - name: Third-party licences
         run: |
           "$RUNNER_TEMP/tools/cargo-about" generate --locked -c packaging/about.toml \
-            -m crates/graft-app/Cargo.toml -o guide/src/third-party-licences.html packaging/licences.hbs
+            -m crates/graft-app/Cargo.toml -o guide/public/third-party-licences.html packaging/licences.hbs
       - name: Guide
+        working-directory: guide
         run: |
-          "$RUNNER_TEMP/tools/mdbook" build guide
+          npm ci
+          npm run build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: guide/book
+          path: guide/.vitepress/dist
 
   deploy:
     needs: build

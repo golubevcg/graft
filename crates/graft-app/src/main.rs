@@ -766,11 +766,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     node_script(node);
                 }
                 if let Some(zoom) = loupe {
+                    // As if the pointer were a little left of and above the middle, or where
+                    // GRAFT_SNAPSHOT_LOUPE says (fractions of the photo: "0.6,0.3").
+                    let at: Vec<f32> = std::env::var("GRAFT_SNAPSHOT_LOUPE")
+                        .unwrap_or_default()
+                        .split(',')
+                        .filter_map(|v| v.parse().ok())
+                        .collect();
+                    let (fx, fy) = match at.as_slice() {
+                        &[fx, fy] => (fx, fy),
+                        _ => (0.42, 0.4),
+                    };
                     with_ui(|app, s| {
-                        // As if the pointer were a little left of and above the middle.
                         s.loupe.pointer = Some((
-                            (app.get_rect_x() + app.get_rect_w() * 0.42) as f64,
-                            (app.get_rect_y() + app.get_rect_h() * 0.4) as f64,
+                            (app.get_rect_x() + app.get_rect_w() * fx) as f64,
+                            (app.get_rect_y() + app.get_rect_h() * fy) as f64,
                         ));
                         s.loupe.zoom = zoom;
                         set_loupe_on(app, s, true);
@@ -5326,11 +5336,14 @@ fn viewer_physical(app: &AppWindow) -> (u32, u32) {
 /// callbacks as the UI. Several nodes:
 /// `|` between them (the last stays open); `panel=440` alone makes the node area that wide,
 /// `zoom=0.45` alone zooms the node canvas (as Ctrl and the wheel would, from its home),
-/// `photo=100` (or 200) zooms the photo. `focus` opens the node's mask (as a click on its
+/// `photo=100` (or 200) zooms the photo, `wheel=x,y,-120` turns the wheel over the photo there
+/// (logical px in the viewer; negative zooms out), `pan=-180,0` moves the node canvas (once any
+/// glide is over). `focus` opens the node's mask (as a click on its
 /// badge); `ghost` starts an empty branch from the node; `addmenu` opens the ⊕ menu at the end
 /// of the node's column (its branch's, after `branch=`); `above=Grain` inserts a Grain above it
-/// (as the ⊕ between them would) and `switch` adds a Switch between its branch (`branch=`) and
-/// the main column, the settings after either going to the node added. Alone: `tab=1` clicks the tab of
+/// (as the ⊕ between them would), `then=Film` adds a Film after it (at the end of its column),
+/// `switch` adds a Switch between its branch (`branch=`) and the main column: the settings after
+/// any of these, and after `branch=`, go to the node added. Alone: `tab=1` clicks the tab of
 /// column 1 (out of view), `press=Delete` (or `Escape`) is that key, `undo` and `redo` are
 /// Ctrl+Z and Ctrl+Y, `selectall`, `copy` and `paste` are Ctrl+A, C and V (`press=Tab` opens the
 /// drawer), `remove` is Delete with no node selected, `pointer=-6,655` moves the
@@ -5366,6 +5379,23 @@ fn node_script(script: &str) {
                         app.global::<Theme>().set_k(k);
                         app.set_canvas_dx(0.0);
                         app.set_canvas_dy(0.0);
+                    }
+                }),
+                _ => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {part}?"),
+            }
+        } else if let Some(at) = part.strip_prefix("wheel=") {
+            let v: Vec<f32> = at.split(',').filter_map(|v| v.parse().ok()).collect();
+            match (v.as_slice(), app_handle()) {
+                ([x, y, delta], Some(app)) => app.invoke_viewer_scroll(*x, *y, *delta),
+                _ => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {part}?"),
+            }
+        } else if let Some(by) = part.strip_prefix("pan=") {
+            let v: Vec<f32> = by.split(',').filter_map(|v| v.parse().ok()).collect();
+            match v.as_slice() {
+                &[dx, dy] => slint::Timer::single_shot(Duration::from_millis(350), move || {
+                    if let Some(app) = app_handle() {
+                        app.set_canvas_dx(dx);
+                        app.set_canvas_dy(dy);
                     }
                 }),
                 _ => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {part}?"),
@@ -5641,8 +5671,25 @@ fn node_steps(script: &str) {
                     );
                 });
                 branch_top = top;
+                target = top.unwrap_or(target);
                 if let (true, Some(top)) = (open, top) {
                     app.invoke_select(top.0 as i32, false);
+                }
+            }
+            // A node added at the end of the column the settings go to, as its end's ⊕ would.
+            Some(("then", label)) => {
+                let Some(i) = NodeKind::ADDABLE
+                    .iter()
+                    .position(|k| k.spec().label == label)
+                else {
+                    eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {step}?");
+                    continue;
+                };
+                let mut end = None;
+                with_ui(|_, s| end = current_doc(s).map(|d| d.graph().column_end(target)));
+                if let Some(end) = end {
+                    app.invoke_add_node(0, end.0 as i32, i as i32);
+                    target = opened().unwrap_or(target);
                 }
             }
             // A Preset node of preset `id` added after it, as Add node › Preset… and a click

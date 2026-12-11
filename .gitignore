@@ -9,6 +9,8 @@ reference/raw/*
 !reference/raw/samples.tsv
 !reference/raw/README.md
 
-# The built guide (guide/book.toml).
-/guide/book
-/guide/src/third-party-licences.html
+# The guide's tools and the built site (guide/package.json).
+/guide/node_modules
+/guide/.vitepress/cache
+/guide/.vitepress/dist
+/guide/public/third-party-licences.html
