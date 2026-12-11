@@ -1,0 +1,31 @@
+{
+  "format": 2,
+  "id": "clean",
+  "name": "Clean",
+  "group": "natural",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "contrast": 8.0,
+        "highlights": -10.0,
+        "shadows": 8.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "colour_correct",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "master_saturation": 1.05
+      }
+    }
+  ]
+}

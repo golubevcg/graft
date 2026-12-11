@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graft: third-party licences</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.55 "IBM Plex Sans", system-ui, sans-serif; max-width: 52rem; margin: 2.5rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.6rem; } h2 { font-size: 1.2rem; margin-top: 2.5rem; } h3 { font-size: 1rem; margin-top: 2rem; }
+  a { color: #1f7a69; } @media (prefers-color-scheme: dark) { a { color: #8fdccb; } }
+  pre { font: 12px/1.5 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; padding: 1rem; border: 1px solid #8885; border-radius: 6px; }
+  ul { padding-left: 1.25rem; } .crates { columns: 2; }
+  @media (max-width: 40rem) { .crates { columns: 1; } }
+</style>
+</head>
+<body>
+<h1>Graft: third-party licences</h1>
+<p>Graft is © 2026 Andrei Golubev, and free software under the GNU General Public License,
+version 3. It is built on the work below.</p>
+
+<h2>Parts that aren't Rust crates</h2>
+<ul>
+  <li><a href="https://www.libraw.org">LibRaw</a> reads the RAW files. © 2008–2025 LibRaw LLC, with
+    code from Dave Coffin's dcraw (© 1997–2018). Used under the GNU Lesser General Public License,
+    version 2.1. It includes DCB demosaicing and FBDD denoising (© 2010 Jacek Góźdź), the X3F
+    library (© 2010 Roland Karlsson), both under BSD-style licences, and pieces of Adobe's DNG SDK
+    (© 2005 Adobe Systems Incorporated, MIT).</li>
+  <li>The <a href="https://lensfun.github.io">lensfun</a> database holds the lens corrections. © the
+    lensfun project and its contributors. Creative Commons Attribution-ShareAlike 3.0.
+    Unchanged.</li>
+  <li><a href="https://github.com/IBM/plex">IBM Plex</a> Sans and Mono are the interface's typefaces.
+    © 2017 IBM Corp. SIL Open Font License 1.1.</li>
+  <li><a href="https://www.sqlite.org">SQLite</a> keeps the library. Public domain.</li>
+</ul>
+<p>Their full licence texts come with Graft's
+  <a href="https://github.com/golubevcg/graft">source code</a>, and in the <code>licences</code>
+  folder of a release.</p>
+
+<h2>Rust crates, by licence</h2>
+<ul>
+{{#each overview}}
+  <li><a href="#{{id}}">{{name}}</a> ({{count}})</li>
+{{/each}}
+</ul>
+
+{{#each licenses}}
+<h3 id="{{id}}">{{name}}</h3>
+<ul class="crates">
+{{#each used_by}}
+  <li><a href="{{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}}">{{crate.name}} {{crate.version}}</a></li>
+{{/each}}
+</ul>
+<pre>{{text}}</pre>
+{{/each}}
+</body>
+</html>

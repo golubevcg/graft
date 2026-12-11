@@ -1,0 +1,25 @@
+{
+  "format": 2,
+  "id": "gallery-white",
+  "name": "Gallery White",
+  "group": "frames",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "preset": "even",
+        "top": 5.0,
+        "right": 5.0,
+        "bottom": 5.0,
+        "left": 5.0,
+        "link": true,
+        "colour": "white"
+      }
+    }
+  ]
+}

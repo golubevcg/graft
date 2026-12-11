@@ -1,0 +1,27 @@
+{
+  "id": "vivid-slide-100",
+  "label": "Vivid slide 100",
+  "short": "Slide 100",
+  "about": "A slide-like stock: high contrast, deep blacks, saturated colour and little latitude. Very fine grain.",
+  "paper": "colour-glossy",
+  "sensitivity": [
+    [0.92, 0.07, 0.01],
+    [0.04, 0.92, 0.04],
+    [0.01, 0.06, 0.93]
+  ],
+  "layers": [
+    { "base": 0.12, "gamma": 0.80, "toe": 2.6, "toe_softness": 0.15, "range": 1.9, "shoulder": 2.0 },
+    { "base": 0.12, "gamma": 0.80, "toe": 2.6, "toe_softness": 0.15, "range": 1.9, "shoulder": 2.0 },
+    { "base": 0.14, "gamma": 0.80, "toe": 2.6, "toe_softness": 0.15, "range": 1.9, "shoulder": 2.0 }
+  ],
+  "interlayer": [
+    [1.24, -0.12, -0.12],
+    [-0.12, 1.24, -0.12],
+    [-0.12, -0.12, 1.24]
+  ],
+  "print_bias": [0.0, 0.003, -0.003],
+  "push": { "gamma": 0.12, "pull_gamma": 0.10, "speed": 0.2, "fog": 0.02 },
+  "halation": { "tint": [1.0, 0.3, 0.08], "strength": 0.01, "radius_mm": 0.1, "threshold": 2.0 },
+  "grain": { "size_um": 7.0, "rms": 3.0, "colour": 0.2, "layer_size": [1.0, 1.0, 1.15] },
+  "edge": { "strength": 0.35, "radius_mm": 0.02 }
+}

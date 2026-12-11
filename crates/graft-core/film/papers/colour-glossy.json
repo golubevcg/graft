@@ -1,0 +1,16 @@
+{
+  "id": "colour-glossy",
+  "label": "Glossy colour",
+  "about": "A chromogenic colour paper with a glossy surface: clean whites and deep blacks.",
+  "base": [0.06, 0.06, 0.07],
+  "layers": [
+    { "gamma": 2.8, "toe_softness": 0.12, "range": 2.25, "shoulder": 2.5 },
+    { "gamma": 2.8, "toe_softness": 0.12, "range": 2.25, "shoulder": 2.5 },
+    { "gamma": 2.8, "toe_softness": 0.12, "range": 2.15, "shoulder": 2.5 }
+  ],
+  "crosstalk": [
+    [1.04, -0.02, -0.02],
+    [-0.02, 1.04, -0.02],
+    [-0.02, -0.02, 1.04]
+  ]
+}

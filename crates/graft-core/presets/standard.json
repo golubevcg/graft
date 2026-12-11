@@ -1,0 +1,45 @@
+{
+  "format": 2,
+  "id": "standard",
+  "name": "Standard",
+  "group": "frames",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "exposure",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {}
+    },
+    {
+      "id": 2,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "contrast": 15.0
+      }
+    },
+    {
+      "id": 3,
+      "type": "grain",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "amount": 15.0
+      }
+    },
+    {
+      "id": 4,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": 3,
+      "params": {}
+    }
+  ]
+}

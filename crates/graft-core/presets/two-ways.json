@@ -1,0 +1,98 @@
+{
+  "format": 2,
+  "id": "two-ways",
+  "name": "Two ways",
+  "group": "frames",
+  "version": 1,
+  "view": 9,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "exposure",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "ev": 0.15
+      }
+    },
+    {
+      "id": 2,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "contrast": 10.0
+      }
+    },
+    {
+      "id": 3,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "contrast": -15.0,
+        "response": "soft"
+      }
+    },
+    {
+      "id": 4,
+      "type": "grain",
+      "version": 1,
+      "enabled": true,
+      "input": 3,
+      "params": {
+        "amount": 10.0
+      }
+    },
+    {
+      "id": 5,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": 4,
+      "params": {}
+    },
+    {
+      "id": 6,
+      "type": "burn",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "branch": true,
+      "params": {
+        "amount": 55.0
+      }
+    },
+    {
+      "id": 7,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 6,
+      "params": {
+        "contrast": 40.0
+      }
+    },
+    {
+      "id": 8,
+      "type": "grain",
+      "version": 1,
+      "enabled": true,
+      "input": 7,
+      "params": {
+        "amount": 30.0
+      }
+    },
+    {
+      "id": 9,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": 8,
+      "params": {}
+    }
+  ]
+}

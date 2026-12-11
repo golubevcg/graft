@@ -1,0 +1,29 @@
+{
+  "format": 2,
+  "id": "warm",
+  "name": "Warm",
+  "group": "natural",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "white_balance",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "temperature": 8.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "colour_correct",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "master_saturation": 1.04
+      }
+    }
+  ]
+}

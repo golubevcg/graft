@@ -1,0 +1,6 @@
+# The C++ runtime goes into graft.exe, so it runs on PCs without Microsoft's redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

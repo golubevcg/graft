@@ -1,0 +1,22 @@
+[package]
+name = "graft-library"
+description = "Graft library: the catalog of photos, folders, groups, ratings and flags; importing; .graft edit files next to photos; thumbnails."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+graft-core.workspace = true
+graft-raw.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+kamadak-exif.workspace = true
+
+[dev-dependencies]
+image = { workspace = true, features = ["png"] }

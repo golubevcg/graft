@@ -1,0 +1,43 @@
+[package]
+name = "graft-app"
+description = "Graft desktop app: Slint UI and wiring."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "graft"
+path = "src/main.rs"
+
+[dependencies]
+graft-core.workspace = true
+graft-display.workspace = true
+graft-export.workspace = true
+graft-library.workspace = true
+graft-render.workspace = true
+slint.workspace = true
+rfd.workspace = true
+image = { workspace = true, features = ["png"] }
+serde_json.workspace = true
+# Where copied imports go (Pictures/Graft), and the year they are copied under.
+dirs.workspace = true
+chrono.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+# The app icon (assets/icon/graft.ico), embedded in the Windows executable.
+embed-resource.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# The title bar: the system's hit test over the maximise button (snap layouts), rounded corners.
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Console",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

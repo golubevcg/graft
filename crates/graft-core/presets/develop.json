@@ -1,0 +1,125 @@
+{
+  "format": 2,
+  "id": "develop",
+  "name": "Develop",
+  "group": "natural",
+  "version": 2,
+  "raw_only": [
+    2,
+    9
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "type": "crop",
+      "version": 2,
+      "enabled": true,
+      "input": null,
+      "params": {}
+    },
+    {
+      "id": 2,
+      "type": "noise_reduction",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "luminance": 0.0,
+        "colour": 25.0
+      }
+    },
+    {
+      "id": 3,
+      "type": "exposure",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {}
+    },
+    {
+      "id": 4,
+      "type": "white_balance",
+      "version": 1,
+      "enabled": true,
+      "input": 3,
+      "params": {}
+    },
+    {
+      "id": 5,
+      "type": "colour_correct",
+      "version": 1,
+      "enabled": true,
+      "input": 4,
+      "params": {}
+    },
+    {
+      "id": 6,
+      "type": "grade",
+      "version": 1,
+      "enabled": true,
+      "input": 5,
+      "params": {}
+    },
+    {
+      "id": 7,
+      "type": "clarity",
+      "version": 1,
+      "enabled": true,
+      "input": 6,
+      "params": {}
+    },
+    {
+      "id": 8,
+      "type": "vignette",
+      "version": 1,
+      "enabled": true,
+      "input": 7,
+      "params": {
+        "amount": 0.0
+      }
+    },
+    {
+      "id": 9,
+      "type": "sharpen",
+      "version": 1,
+      "enabled": true,
+      "input": 8,
+      "params": {
+        "amount": 40.0
+      }
+    },
+    {
+      "id": 10,
+      "type": "film",
+      "version": 1,
+      "enabled": true,
+      "input": 9,
+      "params": {
+        "stock": "none"
+      }
+    },
+    {
+      "id": 11,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": 10,
+      "params": {
+        "top": 0.0,
+        "right": 0.0,
+        "bottom": 0.0,
+        "left": 0.0
+      }
+    },
+    {
+      "id": 12,
+      "type": "label",
+      "version": 1,
+      "enabled": true,
+      "input": 11,
+      "params": {
+        "text": ""
+      }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+/* Graft's teal on mdBook's light and dark (coal) themes. */
+.light, html:not(.js) {
+  --links: #1f6e5f;
+  --sidebar-active: #1f6e5f;
+  --icons-hover: #1f6e5f;
+  --theme-hover: #e7f2ef;
+}
+.coal, .navy, .ayu {
+  --bg: #1d2021;
+  --fg: #c9cfd1;
+  --sidebar-bg: #232728;
+  --sidebar-fg: #c9cfd1;
+  --sidebar-active: #8fdccb;
+  --links: #8fdccb;
+  --icons-hover: #8fdccb;
+  --table-header-bg: #2f3537;
+  --table-alternate-bg: #232728;
+  --table-border-color: #353a3c;
+  --quote-bg: #282c2d;
+  --quote-border: #353a3c;
+}
+:root { --content-max-width: 820px; }
+.content img { border-radius: 8px; display: block; margin: 1.5em auto; }
+.content kbd {
+  font-size: 0.85em;
+  padding: 0.1em 0.45em;
+  border-radius: 4px;
+  box-shadow: none;
+  white-space: nowrap;
+}
+.content td { vertical-align: top; }
+.content table { margin-inline-start: 0; }
+.content td strong { white-space: nowrap; }
+.light, html:not(.js) { --sidebar-header-border-color: #3fa892; --table-header-bg: #e6ebea; }
+.coal, .navy, .ayu { --sidebar-header-border-color: #3fa892; }

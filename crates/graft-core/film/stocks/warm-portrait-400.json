@@ -1,0 +1,27 @@
+{
+  "id": "warm-portrait-400",
+  "label": "Warm portrait 400",
+  "short": "Warm 400",
+  "about": "A colour negative for people: low contrast, very wide latitude, gentle saturation, warm skin. Fine grain for its speed.",
+  "paper": "colour-glossy",
+  "sensitivity": [
+    [0.86, 0.12, 0.02],
+    [0.07, 0.86, 0.07],
+    [0.02, 0.10, 0.88]
+  ],
+  "layers": [
+    { "base": 0.22, "gamma": 0.58, "toe": 4.0, "toe_softness": 0.22, "range": 2.7, "shoulder": 2.5 },
+    { "base": 0.62, "gamma": 0.58, "toe": 4.0, "toe_softness": 0.22, "range": 2.7, "shoulder": 2.5 },
+    { "base": 0.90, "gamma": 0.565, "toe": 4.0, "toe_softness": 0.22, "range": 2.7, "shoulder": 2.5 }
+  ],
+  "interlayer": [
+    [1.10, -0.05, -0.05],
+    [-0.05, 1.10, -0.05],
+    [-0.05, -0.05, 1.10]
+  ],
+  "print_bias": [-0.006, 0.0, 0.01],
+  "push": { "gamma": 0.10, "pull_gamma": 0.08, "speed": 0.3, "fog": 0.03 },
+  "halation": { "tint": [1.0, 0.25, 0.05], "strength": 0.015, "radius_mm": 0.15, "threshold": 2.0 },
+  "grain": { "size_um": 12.0, "rms": 5.0, "colour": 0.25, "layer_size": [1.0, 1.0, 1.2] },
+  "edge": { "strength": 0.25, "radius_mm": 0.03 }
+}

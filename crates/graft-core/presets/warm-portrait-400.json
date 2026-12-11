@@ -1,0 +1,20 @@
+{
+  "format": 2,
+  "id": "warm-portrait-400",
+  "name": "Warm Portrait 400",
+  "group": "film",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "film",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "stock": "warm-portrait-400",
+        "grain_amount": 25.0
+      }
+    }
+  ]
+}

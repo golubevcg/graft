@@ -1,0 +1,66 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/graft-core",
+    "crates/graft-display",
+    "crates/graft-export",
+    "crates/graft-lens",
+    "crates/graft-library",
+    "crates/graft-raw",
+    "crates/graft-render",
+    "crates/graft-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+wgpu = "30.0"
+bytemuck = { version = "1.25", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp"] }
+pollster = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dirs = "7.0"
+half = { version = "2.7", features = ["bytemuck"] }
+moxcms = "0.8"
+rfd = "0.18"
+kamadak-exif = "0.6"
+miniz_oxide = "0.8"
+roxmltree = "0.21"
+# The library's catalog (photos, folders, groups, ratings): SQLite, built in.
+rusqlite = { version = "0.43", features = ["bundled"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg-wgpu",
+    "unstable-wgpu-30",
+    "unstable-winit-030",
+] }
+slint-build = "1.19.1"
+# The Label node's text: font outlines rasterised, and the system's fonts found.
+ab_glyph = "0.2"
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] }
+# Build time only: the app icon (assets/icon/graft.ico), embedded in the Windows exe.
+embed-resource = "3.0"
+
+graft-core = { path = "crates/graft-core" }
+graft-display = { path = "crates/graft-display" }
+graft-export = { path = "crates/graft-export" }
+graft-lens = { path = "crates/graft-lens" }
+graft-library = { path = "crates/graft-library" }
+graft-raw = { path = "crates/graft-raw" }
+graft-render = { path = "crates/graft-render" }
+
+[profile.dev]
+# Image work is unbearably slow unoptimised; keep debug info but optimise dependencies.
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

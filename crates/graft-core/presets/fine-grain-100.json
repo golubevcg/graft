@@ -1,0 +1,20 @@
+{
+  "format": 2,
+  "id": "fine-grain-100",
+  "name": "Fine Grain 100",
+  "group": "film",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "film",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "stock": "neutral-fine-160",
+        "grain_amount": 10.0
+      }
+    }
+  ]
+}

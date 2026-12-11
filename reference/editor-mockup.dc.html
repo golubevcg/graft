@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Photo editor — one workspace</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#1E1F22}
+a{color:#DFE1E5}a:hover{color:#8AB0FA}
+.wf{opacity:0;transition:opacity .12s}.wn:hover .wf,.wf.on,.wf:focus-visible{opacity:1}
+.wadd{opacity:0;transition:opacity .12s}.wadd:hover,.wadd:focus-visible{opacity:1}
+.wmi:hover{background:#393B40}
+</style>
+</helmet>
+<div data-wsroot="1" style="position: relative; width: 100%; height: 900px; box-sizing: border-box; display: flex; flex-direction: column; background: #1E1F22; color: #DFE1E5; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 13px">
+
+<nav aria-label="Menu" style="height: 22px; flex-shrink: 0; display: flex; align-items: center; padding: 0 4px; background: #2B2D30; border-bottom: 1px solid #393B40">
+<button type="button" aria-haspopup="menu" style="height: 20px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; font: inherit; font-size: 11.5px; color: #DFE1E5; cursor: pointer">File</button>
+<button type="button" aria-haspopup="menu" style="height: 20px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; font: inherit; font-size: 11.5px; color: #DFE1E5; cursor: pointer">Edit</button>
+<button type="button" aria-haspopup="menu" style="height: 20px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; font: inherit; font-size: 11.5px; color: #DFE1E5; cursor: pointer">Image</button>
+<button type="button" aria-haspopup="menu" style="height: 20px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; font: inherit; font-size: 11.5px; color: #DFE1E5; cursor: pointer">Node</button>
+<button type="button" aria-haspopup="menu" style="height: 20px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; font: inherit; font-size: 11.5px; color: #DFE1E5; cursor: pointer">Recipes</button>
+<button type="button" aria-haspopup="menu" style="height: 20px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; font: inherit; font-size: 11.5px; color: #DFE1E5; cursor: pointer">View</button>
+<button type="button" aria-haspopup="menu" style="height: 20px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; font: inherit; font-size: 11.5px; color: #DFE1E5; cursor: pointer">Window</button>
+<button type="button" aria-haspopup="menu" style="height: 20px; padding: 0 7px; border: 0; border-radius: 3px; background: transparent; font: inherit; font-size: 11.5px; color: #DFE1E5; cursor: pointer">Help</button>
+<button type="button" style="margin-left: auto; height: 16px; padding: 0 7px; border: 1px solid #43454A; border-radius: 3px; background: transparent; font: inherit; font-size: 11px; color: #DFE1E5; cursor: pointer">Export…</button>
+</nav>
+
+<div style="flex: 1 1 auto; min-height: 0; display: flex">
+<aside aria-label="Library" style="flex: 0 0 54px; height: 100%; box-sizing: border-box; background: {{ stripBg }}; border-right: 1px solid {{ stripLine }}; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0 16px">
+<sc-for list="{{ folders }}" as="f" hint-placeholder-count="3">
+<button type="button" aria-current="{{ f.current }}" style="height: 36px; box-sizing: border-box; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; border: 0; background: transparent; font: inherit; color: {{ f.color }}; cursor: pointer">
+<svg width="18" height="18" viewBox="0 0 16 16" fill="{{ f.fill }}" stroke="{{ f.stroke }}" stroke-width="1" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 3.5h4.5l1.5 1.8h7v7.7h-13z"></path></svg>
+<span style="font-size: 9px; line-height: 11px">{{ f.name }}</span>
+</button>
+</sc-for>
+<div style="width: 30px; height: 1px; background: #43454A; flex-shrink: 0"></div>
+<sc-for list="{{ thumbs }}" as="t" hint-placeholder-count="4">
+<button type="button" onClick="{{ t.pick }}" aria-label="{{ t.name }}" title="{{ t.name }}" aria-current="{{ t.current }}" style="height: 48px; flex-shrink: 0; display: flex; align-items: center; padding: 0; border: 0; background: transparent; cursor: pointer">
+<span style="display: block; width: 38px; aspect-ratio: {{ t.aspect }}; padding: 1.5px; box-sizing: border-box; border: 1.5px solid {{ t.ring }}; border-radius: 3px; opacity: {{ t.op }}"><img src="{{ t.src }}" alt="" style="width: 100%; height: 100%; object-fit: cover; display: block"></span>
+</button>
+</sc-for>
+</aside>
+
+<main aria-label="Workspace" style="position: relative; flex: 1 1 auto; min-width: 0; height: 100%; overflow: hidden; background: #1E1F22">
+<sc-if value="{{ adderOpen }}" hint-placeholder-val="{{ false }}">
+<button type="button" onClick="{{ closeAdder }}" aria-label="Close add node menu" style="position: absolute; inset: 0; z-index: 3; padding: 0; border: 0; background: transparent; cursor: default"></button>
+</sc-if>
+<div style="position: absolute; top: 0; height: {{ gH }}; left: {{ gLeft }}; right: {{ gRight }}; width: {{ gw }}px; transform: scale({{ gs }}); transform-origin: {{ gOrigin }}">
+<svg aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none">
+<path d="{{ wirePath }}" fill="none" stroke="#5F636A" stroke-width="1.5"></path>
+</svg>
+<label style="position: absolute; left: {{ comboX }}px; top: 14px; width: {{ comboW }}px; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-radius: 5px; border: 1px solid #4E5157; background: #2B2D30; font-size: 12px; color: #9DA0A8; cursor: pointer">
+<span style="flex-shrink: 0">Preset:</span>
+<select aria-label="Preset" value="{{ preset }}" onChange="{{ changePreset }}" style="flex: 1; min-width: 0; height: 26px; padding: 0; border: 0; background: transparent; color: #E6E8EB; font: inherit; font-size: 12px; cursor: pointer">
+<sc-for list="{{ presetOpts }}" as="o" hint-placeholder-count="5"><option value="{{ o.v }}" style="background: #2B2D30">{{ o.v }}</option></sc-for>
+</select>
+<sc-if value="{{ modified }}" hint-placeholder-val="{{ false }}"><span style="flex-shrink: 0; font-size: 11px; color: #9DA0A8; font-style: italic">modified</span></sc-if>
+</label>
+<span aria-hidden="true" style="position: absolute; left: {{ topX }}px; top: 40px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: #8C9098; box-shadow: 0 0 0 1.5px #1E1F22"></span>
+<sc-for list="{{ nodes }}" as="n" hint-placeholder-count="7">
+<div class="wn" style="position: absolute; left: {{ n.x }}px; top: {{ n.y }}px; width: {{ n.w }}px; box-sizing: border-box; border-radius: 5px; border: 1px solid {{ n.border }}; background: #2B2D30; box-shadow: 0 2px 6px rgba(0,0,0,0.35)">
+<span aria-hidden="true" style="position: absolute; left: 50%; top: -4px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: #8C9098; box-shadow: 0 0 0 1.5px #1E1F22"></span>
+<div style="height: 34px; display: flex; border-radius: 4px 4px {{ n.headRadius }} {{ n.headRadius }}; background: {{ n.headBg }}">
+<button type="button" onClick="{{ n.pick }}" aria-expanded="{{ n.expandedAttr }}" aria-label="{{ n.name }}" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 0; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 400; color: #E6E8EB; cursor: pointer; text-align: left">
+<span style="width: 30px; align-self: stretch; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-right: 1px solid {{ n.cellLine }}">
+<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="{{ n.iconColor }}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.icon }}"></path></svg>
+</span>
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{ n.nameColor }}; text-decoration: {{ n.nameDeco }}">{{ n.name }}</span>
+
+</button>
+<button type="button" class="wf {{ n.offOn }}" onClick="{{ n.toggleOff }}" aria-pressed="{{ n.offPressed }}" aria-label="{{ n.offLabel }}" title="Disable this node" style="flex-shrink: 0; width: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-left: 1px solid {{ n.cellLine }}; background: {{ n.offBg }}; cursor: pointer">
+<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="{{ n.offColor }}" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0-12 M3.8 3.8l8.4 8.4"></path></svg>
+</button>
+<button type="button" class="wf {{ n.eyeOn }}" onClick="{{ n.view }}" aria-pressed="{{ n.eyePressed }}" aria-label="{{ n.eyeLabel }}" title="Send to viewer" style="flex-shrink: 0; width: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-left: 1px solid {{ n.cellLine }}; border-radius: 0 4px {{ n.eyeRadius }} 0; background: {{ n.eyeBg }}; cursor: pointer">
+<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="{{ n.eyeColor }}" stroke-width="1.5" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="2"></circle></svg>
+</button>
+</div>
+<sc-if value="{{ n.expanded }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 0 10px 8px; border-top: 1px solid #393B40">
+<sc-for list="{{ n.sections }}" as="sec" hint-placeholder-count="1">
+<div>
+<div style="height: 22px; display: flex; align-items: center; gap: 6px; padding-top: 4px; font-size: 11px; color: #9DA0A8">{{ sec.title }}<span aria-hidden="true" style="flex: 1; height: 1px; margin-left: 4px; background: #393B40"></span></div>
+<sc-for list="{{ sec.rows }}" as="p" hint-placeholder-count="2">
+<div>
+<sc-if value="{{ p.isSlider }}" hint-placeholder-val="{{ true }}">
+<div onMouseDown="{{ p.ladderDown }}" title="Middle-click for fine steps" style="display: grid; grid-template-columns: 76px minmax(0, 1fr) 50px; align-items: center; column-gap: 8px; min-height: 28px">
+<label for="{{ p.id }}" style="font-size: 12px; color: #B4B8BF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ p.label }}</label>
+<div style="position: relative; height: 22px">
+<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 8px; height: 2px; border-radius: 1px; background: #4A4D53"></div>
+<div aria-hidden="true" style="position: absolute; left: {{ p.fillLeft }}%; width: {{ p.fillW }}%; top: 8px; height: 2px; background: {{ p.accent }}"></div>
+<div aria-hidden="true" style="position: absolute; left: {{ p.pos }}%; top: 2px; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: #E6E8EB; box-shadow: 0 0 0 1px rgba(0,0,0,0.45)"></div>
+<input id="{{ p.id }}" type="range" min="0" max="1000" step="1" value="{{ p.rangeVal }}" onChange="{{ p.changePos }}" aria-valuetext="{{ p.value }}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize">
+</div>
+<input type="number" aria-label="{{ p.label }} value" min="{{ p.min }}" max="{{ p.max }}" step="{{ p.step }}" value="{{ p.value }}" onChange="{{ p.change }}" style="width: 100%; height: 22px; box-sizing: border-box; padding: 0 5px; border-radius: 3px; border: 1px solid #43454A; background: #1E1F22; color: #DFE1E5; font-family: 'IBM Plex Mono', monospace; font-size: 11px; text-align: right">
+</div>
+</sc-if>
+<sc-if value="{{ p.isSelect }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: 28px">
+<label for="{{ p.id }}" style="font-size: 12px; color: #B4B8BF">{{ p.label }}</label>
+<select id="{{ p.id }}" value="{{ p.value }}" onChange="{{ p.change }}" style="height: 22px; border-radius: 3px; background: #1E1F22; border: 1px solid #43454A; color: #DFE1E5; font: inherit; font-size: 12px; padding: 0 4px">
+<sc-for list="{{ p.opts }}" as="o" hint-placeholder-count="3"><option value="{{ o.v }}">{{ o.v }}</option></sc-for>
+</select>
+</div>
+</sc-if>
+<sc-if value="{{ p.isCheck }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; min-height: 28px">
+<label style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #DFE1E5; cursor: pointer"><input type="checkbox" checked="{{ p.checked }}" onChange="{{ p.change }}" style="accent-color: {{ p.accentStrong }}; margin: 0">{{ p.label }}</label>
+</div>
+</sc-if>
+<sc-if value="{{ p.isText }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: 28px">
+<span style="font-size: 12px; color: #B4B8BF">{{ p.label }}</span>
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #B4B8BF">{{ p.value }}</span>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ n.notLast }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="position: absolute; left: 50%; bottom: -4px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: #8C9098; box-shadow: 0 0 0 1.5px #1E1F22"></span></sc-if>
+<sc-if value="{{ n.isLast }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ n.addAfter }}" aria-label="Add a node after {{ n.name }}" title="Add node" style="position: absolute; left: 50%; bottom: -9px; width: 17px; height: 17px; margin-left: -8.5px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px solid #8C9098; background: #1E1F22; cursor: pointer; z-index: 1"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#DFE1E5" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 1.5v7M1.5 5h7"></path></svg></button></sc-if>
+</div>
+</sc-for>
+
+<sc-for list="{{ gaps }}" as="g" hint-placeholder-count="2">
+<button type="button" class="wadd" onClick="{{ g.add }}" aria-label="{{ g.label }}" title="Insert node" style="position: absolute; left: {{ g.x }}px; top: {{ g.y }}px; width: 60px; height: 22px; margin: -11px 0 0 -30px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; cursor: pointer; z-index: 1">
+<span style="width: 17px; height: 17px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px solid #8C9098; background: #1E1F22"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#DFE1E5" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 1.5v7M1.5 5h7"></path></svg></span>
+</button>
+</sc-for>
+<sc-if value="{{ adderOpen }}" hint-placeholder-val="{{ false }}">
+<div role="dialog" aria-label="Add node" style="position: absolute; left: {{ adderX }}px; top: {{ adderY }}px; z-index: 4; width: 220px; box-sizing: border-box; padding: 6px; border-radius: 6px; border: 1px solid #4E5157; background: #2B2D30; box-shadow: 0 8px 24px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 4px">
+<input type="search" aria-label="Search nodes" placeholder="Search nodes…" value="{{ q }}" onChange="{{ changeQ }}" style="height: 26px; box-sizing: border-box; padding: 0 8px; border-radius: 4px; border: 1px solid #43454A; background: #1E1F22; color: #DFE1E5; font: inherit; font-size: 12px">
+<sc-for list="{{ addItems }}" as="it" hint-placeholder-count="5">
+<button type="button" class="wmi" onClick="{{ it.pick }}" style="height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12px; color: #E6E8EB; text-align: left; cursor: pointer">
+<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="#B4B8BF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ it.icon }}"></path></svg>{{ it.label }}
+</button>
+</sc-for>
+<sc-if value="{{ noItems }}" hint-placeholder-val="{{ false }}"><span style="padding: 6px 8px; font-size: 12px; color: #9DA0A8">No matching nodes</span></sc-if>
+</div>
+<button type="button" onClick="{{ toggleOriginal }}" aria-pressed="{{ original }}" aria-label="{{ ogLabel }}" title="{{ ogLabel }}" style="position: absolute; left: 12px; bottom: 12px; z-index: 2; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 4px; border: 1px solid {{ ogBorder }}; background: {{ ogBg }}; cursor: pointer"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="{{ ogColor }}" stroke-width="1.5" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="2"></circle></svg></button>
+</sc-if></div>
+
+<div style="position: absolute; left: {{ vLeft }}; right: {{ vRight }}; top: 40px; bottom: 32px; display: flex; flex-direction: column">
+<div style="position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: {{ vJustify }}; gap: 28px">
+<sc-for list="{{ prints }}" as="p" hint-placeholder-count="1">
+<div style="position: relative; height: {{ p.h }}; max-height: 100%; aspect-ratio: {{ aspect }}; max-width: {{ p.maxW }}; min-width: 0; box-sizing: border-box; padding: {{ p.pad }}; background: {{ p.bcol }}">
+
+<div style="position: relative; width: 100%; height: 100%; overflow: hidden">
+<img src="{{ src }}" alt="{{ alt }}" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale({{ p.scale }}); filter: {{ p.filter }}">
+<div style="position: absolute; inset: 0; background: {{ p.burnBg }}"></div>
+<svg style="position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: overlay; opacity: {{ p.grainOp }}" aria-hidden="true"><filter id="wg{{ $index }}"><feTurbulence type="fractalNoise" baseFrequency="{{ p.grainFreq }}" numOctaves="2" stitchTiles="stitch"></feTurbulence><feColorMatrix type="saturate" values="0"></feColorMatrix></filter><rect width="100%" height="100%" filter="url(#wg{{ $index }})"></rect></svg>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</main>
+</div>
+<sc-if value="{{ showHist }}" hint-placeholder-val="{{ false }}"><svg role="img" aria-label="Histogram of the viewed image" viewBox="0 0 256 64" preserveAspectRatio="none" style="position: absolute; right: 12px; bottom: 28px; width: {{ histW }}px; height: {{ histH }}px; z-index: 1; pointer-events: none"><path d="{{ histPath }}" fill="#DFE1E5" fill-opacity="0.16" stroke="#DFE1E5" stroke-opacity="0.35" stroke-width="1" vector-effect="non-scaling-stroke"></path></svg></sc-if>
+<div style="position: absolute; right: 12px; bottom: 8px; z-index: 2; pointer-events: none; display: flex; gap: 14px; font-size: 11px; color: #DFE1E5; opacity: 0.45"><span style="font-family: 'IBM Plex Mono', monospace">{{ fileName }}</span><span>Viewer: {{ viewName }}</span></div>
+<sc-if value="{{ ladderOpen }}" hint-placeholder-val="{{ false }}">
+<div onMouseMove="{{ ladderMove }}" onMouseUp="{{ ladderUp }}" onMouseDown="{{ ladderClose }}" style="position: absolute; inset: 0; z-index: 20; cursor: {{ ladderCursor }}">
+<div role="dialog" aria-label="Fine adjust {{ ladderLabel }}" onMouseDown="{{ ladderStop }}" style="position: absolute; left: {{ lx }}px; top: {{ ly }}px; width: 148px; box-sizing: border-box; border-radius: 6px; border: 1px solid #4E5157; background: #2B2D30; box-shadow: 0 8px 24px rgba(0,0,0,0.55); overflow: hidden; font-size: 12px">
+<div style="height: 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-bottom: 1px solid #393B40"><span style="color: #9DA0A8">{{ ladderLabel }}</span><span style="font-family: 'IBM Plex Mono', monospace; color: #E6E8EB">{{ ladderValue }}</span></div>
+<sc-for list="{{ ladderRows }}" as="lr" hint-placeholder-count="4">
+<div style="height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px; background: {{ lr.bg }}">
+<sc-if value="{{ lr.pinned }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ lr.dec }}" aria-label="Minus {{ lr.step }}" style="width: 24px; height: 22px; padding: 0; border: 1px solid #43454A; border-radius: 3px; background: #1E1F22; color: #DFE1E5; font: inherit; cursor: pointer">−</button></sc-if>
+<span style="flex: 1; text-align: center; font-family: 'IBM Plex Mono', monospace; color: {{ lr.color }}">± {{ lr.step }}</span>
+<sc-if value="{{ lr.pinned }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ lr.inc }}" aria-label="Plus {{ lr.step }}" style="width: 24px; height: 22px; padding: 0; border: 1px solid #43454A; border-radius: 3px; background: #1E1F22; color: #DFE1E5; font: inherit; cursor: pointer">+</button></sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startPhoto":{"editor":null,"default":0},"photoShift":{"editor":"range","min":0,"max":30,"step":1,"unit":"%","default":0},"nodeScale":{"editor":"range","min":0.5,"max":1,"step":0.05,"default":1},"histogram":{"editor":"boolean","default":false},"plainStrip":{"editor":"boolean","default":false},"subtleStrip":{"editor":"boolean","default":false},"layout":{"editor":"enum","options":["nodes-left","photo-left"],"default":"nodes-left"},"accent":{"editor":"enum","options":["blue","orange","teal","violet","rose","emerald","mint","jade","sea","lime","gold","red","sky","magenta","ivory"],"default":"teal"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const cat = this.catalog(), ps = {};
+    this.photos().forEach((p, i) => {
+      const v = {};
+      p.nodes.forEach((n) => this.paramsOf(cat[n.type]).forEach((q) => { if (q.k) v[n.id + '.' + q.k] = n.init && n.init[q.k] !== undefined ? n.init[q.k] : q.d; }));
+      ps[i] = { sel: p.sel, view: p.view, off: {}, original: false, adder: null, preset: p.preset, modified: !!p.modified, nodes: p.nodes.map((n) => ({ ...n })), v };
+    });
+    this.state = { photo: this.props.startPhoto ?? 0, ps, seq: 1, q: '' };
+  }
+  paramsOf(c) { return c.sections.reduce((a, s) => a.concat(s.rows), []); }
+  catalog() {
+    const S = (k, l, min, max, step, d) => ({ t: 's', k, l, min, max, step, d });
+    return {
+      source: { label: 'Source', icon: 'M4 1.5h5l3 3v10H4z M9 1.5v3h3', sections: [
+        { title: 'File', rows: [{ t: 'txt', l: 'File' }, { t: 'sel', k: 'profile', l: 'Profile', opts: ['Monochrome', 'Neutral', 'Vivid'], d: 'Monochrome' }] },
+        { title: 'Lens', rows: [{ t: 'chk', k: 'lens', l: 'Lens corrections', d: true }, { t: 'chk', k: 'ca', l: 'Remove chromatic aberration', d: true }] }] },
+      exposure: { label: 'Exposure', icon: 'M8 5a3 3 0 1 1 0 6a3 3 0 1 1 0-6 M8 1v1.5 M8 13.5V15 M1 8h1.5 M13.5 8H15 M3 3l1 1 M12 12l1 1 M3 13l1-1 M12 4l1-1', sections: [
+        { title: 'Exposure', rows: [S('ev', 'Exposure', -2, 2, 0.05, 0), S('whites', 'Whites', -100, 100, 1, 0), S('blacks', 'Blacks', -100, 100, 1, 0)] }] },
+      contrast: { label: 'Contrast', icon: 'M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0-12 M8 2v12', sections: [
+        { title: 'Tone', rows: [S('ct', 'Contrast', -100, 100, 1, 0), S('sh', 'Shadows', -100, 100, 1, 0), S('hl', 'Highlights', -100, 100, 1, 0)] },
+        { title: 'Curve', rows: [{ t: 'sel', k: 'curve', l: 'Response', opts: ['Film', 'Linear', 'Soft'], d: 'Film' }] }] },
+      burn: { label: 'Burn sky', icon: 'M2 3h12 M2 6h12 M2 9h8 M2 12h4', sections: [
+        { title: 'Burn', rows: [S('amt', 'Amount', 0, 100, 1, 30)] },
+        { title: 'Mask', rows: [{ t: 'sel', k: 'shape', l: 'Shape', opts: ['From top', 'From bottom', 'Vignette'], d: 'From top' }, S('reach', 'Reach %', 10, 100, 1, 42), S('feather', 'Feather', 0, 100, 1, 60)] }] },
+      grain: { label: 'Grain', icon: 'M4 4h.01 M8 4h.01 M12 4h.01 M6 8h.01 M10 8h.01 M4 12h.01 M8 12h.01 M12 12h.01', sections: [
+        { title: 'Grain', rows: [S('amt', 'Amount', 0, 100, 1, 20), S('size', 'Size', 0, 100, 1, 40), S('rough', 'Roughness', 0, 100, 1, 50)] }] },
+      border: { label: 'Border', icon: 'M2 2h12v12H2z M5 5h6v6H5z', sections: [
+        { title: 'Border', rows: [S('w', 'Width %', 0, 8, 0.5, 2.5), { t: 'sel', k: 'col', l: 'Colour', opts: ['White', 'Black'], d: 'White' }, { t: 'chk', k: 'even', l: 'Even on all sides', d: true }] }] },
+      output: { label: 'Output', icon: 'M3 9v5h10V9 M8 2v8 M5 5l3-3 3 3', sections: [
+        { title: 'File', rows: [{ t: 'sel', k: 'fmt', l: 'Format', opts: ['JPEG', 'TIFF', 'PNG'], d: 'JPEG' }, S('q', 'Quality', 50, 100, 1, 92)] },
+        { title: 'Size', rows: [S('edge', 'Long edge', 1024, 6000, 64, 2048)] }] }
+    };
+  }
+  photos() {
+    return [
+      { name: 'R0000462', src: '/_blob/35dfbcc37de57c0150d23b995d6d73f0', aspect: '4 / 5', alt: 'Looking up a stairwell: curved white balconies against black', preset: 'Street mono', sel: 'contrast', view: 'border',
+        nodes: [{ id: 'source', type: 'source' }, { id: 'exposure', type: 'exposure', init: { ev: -0.1 } }, { id: 'contrast', type: 'contrast', init: { ct: 18, sh: -10 } }, { id: 'burn', type: 'burn', init: { amt: 35 } }, { id: 'grain', type: 'grain', init: { amt: 22 } }, { id: 'border', type: 'border' }, { id: 'output', type: 'output' }] },
+      { name: 'R0000364', src: '/_blob/ff29724fb0ed109b405ab9b355bf3c10', aspect: '1 / 1', alt: 'Tree shadows across a building facade, a traveller with a suitcase and a parked bicycle', preset: 'Standard', modified: true, sel: 'contrast', view: 'border',
+        nodes: [{ id: 'source', type: 'source' }, { id: 'exposure', type: 'exposure', init: { ev: 0.1 } }, { id: 'contrast', type: 'contrast', init: { ct: 25 } }, { id: 'grain', type: 'grain', init: { amt: 15 } }, { id: 'border', type: 'border' }, { id: 'output', type: 'output' }] },
+      { name: 'R0000380', src: '/_blob/330f292ba7f55e1e5b41b30a6751ba57', aspect: '4 / 5', alt: 'Concrete spiral stair tower with a woman walking past', preset: 'Two ways', sel: 'r.burn', view: 'r.border', branched: true,
+        nodes: [{ id: 'source', type: 'source' }, { id: 'exposure', type: 'exposure', init: { ev: 0.15 } }, { id: 'contrast', type: 'contrast', init: { ct: 10 } },
+          { id: 'l.contrast', type: 'contrast', br: 'l', init: { ct: -15, curve: 'Soft' } }, { id: 'l.grain', type: 'grain', br: 'l', init: { amt: 10 } }, { id: 'l.border', type: 'border', br: 'l' }, { id: 'l.output', type: 'output', br: 'l' },
+          { id: 'r.burn', type: 'burn', br: 'r', init: { amt: 55 } }, { id: 'r.contrast', type: 'contrast', br: 'r', init: { ct: 40 } }, { id: 'r.grain', type: 'grain', br: 'r', init: { amt: 30 } }, { id: 'r.border', type: 'border', br: 'r' }, { id: 'r.output', type: 'output', br: 'r' }] },
+      { name: 'R0000451', src: '/_blob/e1e88581cea2384609e8afbea5b1ec4f', aspect: '4 / 5', alt: 'Church spire over a busy crossing under streaked clouds', preset: 'Standard', modified: true, sel: 'burn', view: 'border',
+        nodes: [{ id: 'source', type: 'source' }, { id: 'exposure', type: 'exposure' }, { id: 'contrast', type: 'contrast', init: { ct: 12 } }, { id: 'burn', type: 'burn', init: { amt: 45, reach: 55 } }, { id: 'border', type: 'border' }, { id: 'output', type: 'output' }] }
+    ];
+  }
+  componentDidMount() {
+    this._hist = {};
+    this.photos().forEach((p) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = 160, h = Math.max(1, Math.round(160 * img.naturalHeight / img.naturalWidth));
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          const x = c.getContext('2d');
+          const ix = img.naturalWidth * 0.05, iy = img.naturalHeight * 0.05;
+          x.drawImage(img, ix, iy, img.naturalWidth - 2 * ix, img.naturalHeight - 2 * iy, 0, 0, w, h);
+          const d = x.getImageData(0, 0, w, h).data, bins = new Array(64).fill(0);
+          for (let i = 0; i < d.length; i += 4) bins[Math.min(63, Math.floor((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255 * 64))]++;
+          this._hist[p.src] = bins; this.setState({ histTick: Date.now() });
+        } catch (e) { /* histogram unavailable */ }
+      };
+      img.src = p.src;
+    });
+  }
+  histPath(src, lk) {
+    const base = this._hist && this._hist[src];
+    if (!base) return 'M0 64 Z';
+    const out = new Array(64).fill(0);
+    base.forEach((n, i) => {
+      const x = (i + 0.5) / 64;
+      const y = Math.min(1, Math.max(0, (x * lk.bright - 0.5) * lk.con + 0.5));
+      out[Math.min(63, Math.floor(y * 64))] += n;
+    });
+    const sm = out.map((n, i) => (out[i - 1] || n) * 0.25 + n * 0.5 + (out[i + 1] || n) * 0.25);
+    const mx = Math.max(...sm.map(Math.sqrt)) || 1;
+    let d = 'M0 64';
+    sm.forEach((n, i) => { d += ' L' + (i * 256 / 63).toFixed(1) + ' ' + (64 - Math.sqrt(n) / mx * 60).toFixed(1); });
+    return d + ' L256 64 Z';
+  }
+  ladderSteps(q) {
+    const span = q.max - q.min;
+    if (span >= 1000) return [1000, 100, 10, 1];
+    if (span >= 100) return [10, 1, 0.1, 0.01, 0.001];
+    return [1, 0.1, 0.01, 0.001];
+  }
+  openLadder(e, key, q) {
+    const root = e.currentTarget.closest('[data-wsroot]');
+    if (!root) return;
+    const r = root.getBoundingClientRect(), sc = r.width / root.offsetWidth || 1;
+    const x = (e.clientX - r.left) / sc, y = (e.clientY - r.top) / sc;
+    const steps = this.ladderSteps(q);
+    let a = steps.findIndex((st) => st <= q.step); if (a < 0) a = steps.length - 1;
+    const cur = this.state.ps[this.state.photo].v[key];
+    this.setState({ ladder: { key, label: q.l, min: q.min, max: q.max, steps, active: a, x, y, top: y - 30 - 28 * (a + 0.5), anchorX: x, anchorVal: cur, dragged: false, pinned: false, sc, rl: r.left, rt: r.top } });
+  }
+  setLadderValue(L, val, extra) {
+    const i = this.state.photo, cur = this.state.ps[i];
+    const nv = parseFloat(Math.min(L.max, Math.max(L.min, val)).toFixed(4));
+    this.setState({ ladder: extra ? { ...L, ...extra } : L, ps: { ...this.state.ps, [i]: { ...cur, modified: true, v: { ...cur.v, [L.key]: nv } } } });
+  }
+  sliderModel(q) {
+    const span = q.max - q.min, mid = parseFloat((q.min + span / 2).toFixed(4));
+    return { ticks: [mid], toPos: (v) => (v - q.min) / span, fromPos: (p) => q.min + p * span };
+  }
+  presets() {
+    return {
+      'Standard': { nodes: [['exposure', {}], ['contrast', { ct: 15 }], ['grain', { amt: 15 }], ['border', {}]] },
+      'Street mono': { nodes: [['exposure', { ev: -0.1 }], ['contrast', { ct: 18, sh: -10 }], ['burn', { amt: 35 }], ['grain', { amt: 22 }], ['border', {}]] },
+      'Soft print': { nodes: [['exposure', { ev: 0.3 }], ['contrast', { ct: -20, curve: 'Soft' }], ['border', { w: 4 }]] },
+      'Hard light': { nodes: [['contrast', { ct: 45 }], ['burn', { amt: 60 }], ['grain', { amt: 35 }], ['border', {}]] },
+      'Two ways': { nodes: [['exposure', { ev: 0.15 }], ['contrast', { ct: 10 }]],
+        l: [['contrast', { ct: -15, curve: 'Soft' }], ['grain', { amt: 10 }], ['border', {}]],
+        r: [['burn', { amt: 55 }], ['contrast', { ct: 40 }], ['grain', { amt: 30 }], ['border', {}]] }
+    };
+  }
+  applyPreset(name) {
+    const cat = this.catalog(), pr = this.presets()[name], i = this.state.photo, cur = this.state.ps[i];
+    let seq = this.state.seq;
+    const nodes = [{ id: 'source', type: 'source' }], v = {};
+    const add = (list, br) => (list || []).forEach(([type, init]) => {
+      const id = (br ? br + '.' : '') + type + '-' + (seq++);
+      nodes.push({ id, type, br: br || undefined });
+      this.paramsOf(cat[type]).forEach((q) => { if (q.k) v[id + '.' + q.k] = init[q.k] !== undefined ? init[q.k] : q.d; });
+    });
+    add(pr.nodes, null); add(pr.l, 'l'); add(pr.r, 'r');
+    const lastOf = (br) => nodes.filter((n) => (n.br || null) === br).slice(-1)[0];
+    const view = (pr.r ? lastOf('r') : lastOf(null)).id;
+    this.setState({ seq, ps: { ...this.state.ps, [i]: { ...cur, nodes, v, off: {}, adder: null, preset: name, modified: false, sel: '', view } } });
+  }
+  look(path, val) {
+    let bright = 1, con = 1, burnBg = 'none', grainOp = 0, grainFreq = 0.9, pad = 0, bcol = '#FFFFFF';
+    path.forEach((n) => {
+      const g = (k) => val(n.id, k);
+      if (n.type === 'exposure') { bright += g('ev') * 0.25 + g('whites') * 0.001; con *= 1 + g('blacks') / 400; }
+      if (n.type === 'contrast') { con *= 1 + g('ct') / 120 - g('sh') / 500 - g('hl') / 800; bright += g('sh') * 0.0015; if (g('curve') === 'Soft') con *= 0.92; }
+      if (n.type === 'burn') {
+        const a = (g('amt') / 100 * 0.8).toFixed(3), r = g('reach'), sh = g('shape');
+        burnBg = sh === 'Vignette' ? 'radial-gradient(ellipse at center, rgba(0,0,0,0) ' + r + '%, rgba(0,0,0,' + a + ') 100%)'
+          : 'linear-gradient(' + (sh === 'From top' ? 'to bottom' : 'to top') + ', rgba(0,0,0,' + a + ') 0%, rgba(0,0,0,0) ' + r + '%)';
+      }
+      if (n.type === 'grain') { grainOp = g('amt') / 100 * 0.55; grainFreq = 1.3 - g('size') / 100 * 0.9; }
+      if (n.type === 'border') { pad = g('w'); bcol = g('col') === 'Black' ? '#000000' : '#FFFFFF'; }
+    });
+    const raw = path.length <= 1;
+    return {
+      filter: 'brightness(' + bright.toFixed(3) + ') contrast(' + Math.max(0, con).toFixed(3) + ')',
+      burnBg, grainOp: grainOp.toFixed(3), grainFreq: grainFreq.toFixed(2),
+      pad: raw ? '0' : pad + '%', bcol, scale: raw ? '1' : '1.04', bright, con: Math.max(0, con)
+    };
+  }
+  update(fn) {
+    const i = this.state.photo;
+    this.setState({ ps: { ...this.state.ps, [i]: fn(this.state.ps[i]) } });
+  }
+  palettes() {
+    return {
+      blue: { main: '#548AF7', strong: '#3574F0', light: '#8AB0FA', border: '#6F9BF7', headBg: '#3B4C70', cellLine: '#5272B0', icon: '#C9D8FB', dim: '#34466B' },
+      orange: { main: '#E8914A', strong: '#C9692A', light: '#F2B582', border: '#EC9F5F', headBg: '#5A4130', cellLine: '#8A5E3C', icon: '#F8D8BC', dim: '#4E3A2B' },
+      teal: { main: '#3FB39A', strong: '#23876F', light: '#7DD3BF', border: '#55BFA7', headBg: '#2C5049', cellLine: '#3E7A6C', icon: '#C2ECE2', dim: '#28463F' },
+      violet: { main: '#9B7EF2', strong: '#7350E0', light: '#BCA9F7', border: '#A98FF4', headBg: '#463B6E', cellLine: '#6A57A8', icon: '#DCD2FB', dim: '#3B3260' },
+      emerald: { main: '#34C27A', strong: '#1F9A5B', light: '#7FDCAA', border: '#4BCB8B', headBg: '#24503A', cellLine: '#357A57', icon: '#C3F0D8', dim: '#22463A' },
+      mint: { main: '#63D3A6', strong: '#2E9F78', light: '#9FE5C8', border: '#78D9B2', headBg: '#2B5446', cellLine: '#418067', icon: '#D2F5E7', dim: '#284A40' },
+      jade: { main: '#5BA58A', strong: '#3D8068', light: '#92C7B3', border: '#6DB197', headBg: '#2E4A40', cellLine: '#43705F', icon: '#CDE6DC', dim: '#2A423A' },
+      sea: { main: '#2FB5B3', strong: '#1C8A89', light: '#78D3D1', border: '#47BFBD', headBg: '#234E4E', cellLine: '#357776', icon: '#C1EDEC', dim: '#224545' },
+      lime: { main: '#A3D14A', strong: '#6E9A23', light: '#C6E58A', border: '#B0D962', headBg: '#3F4F25', cellLine: '#61782F', icon: '#E6F4C9', dim: '#394622' },
+      gold: { main: '#E2B84E', strong: '#D2A43A', light: '#EED08A', border: '#E6C063', headBg: '#54472A', cellLine: '#85703C', icon: '#F6E6BE', dim: '#4A3F27', onIcon: '#1E1F22' },
+      red: { main: '#EB5E4F', strong: '#C9412F', light: '#F39689', border: '#EE7365', headBg: '#5A302B', cellLine: '#8C4A40', icon: '#F9CFC9', dim: '#4C2A26' },
+      sky: { main: '#43B8E8', strong: '#1F8FC2', light: '#86D2F1', border: '#5CC2EC', headBg: '#23485A', cellLine: '#346F8A', icon: '#C6EAF9', dim: '#22404F' },
+      magenta: { main: '#D664C9', strong: '#B03FA4', light: '#E79ADF', border: '#DC79D1', headBg: '#55304F', cellLine: '#874A7E', icon: '#F5D0F0', dim: '#482A44' },
+      ivory: { main: '#D8D2C2', strong: '#CFC8B5', light: '#E8E3D6', border: '#DDD7C8', headBg: '#4A4842', cellLine: '#6E6A60', icon: '#F2EFE7', dim: '#43413C', onIcon: '#1E1F22' },
+      rose: { main: '#E5739B', strong: '#C24D78', light: '#F0A3BF', border: '#E986A9', headBg: '#5C3443', cellLine: '#8E4F67', icon: '#F8D3E0', dim: '#4E2E3B' }
+    };
+  }
+  renderVals() {
+    const A = this.palettes()[this.props.accent] || this.palettes().teal;
+    const photoLeft = this.props.layout === 'photo-left';
+    const GS = Math.min(1, Math.max(0.5, Number(this.props.nodeScale) || 1));
+    const SHIFT = Math.min(30, Math.max(0, Number(this.props.photoShift) || 0));
+    const s = this.state, cat = this.catalog(), photos = this.photos();
+    const ph = photos[s.photo], st = s.ps[s.photo];
+    const val = (nid, k) => st.v[nid + '.' + k];
+    const byId = (id) => st.nodes.find((n) => n.id === id);
+    const pathTo = (id) => {
+      const t = byId(id);
+      const lst = st.nodes.filter((n) => !n.br || n.br === t.br);
+      return st.original ? lst.slice(0, 1) : lst.slice(0, lst.findIndex((n) => n.id === id) + 1).filter((n) => !st.off[n.id]);
+    };
+    const branched = st.nodes.some((n) => n.br), compare = false;
+    const viewed = (id) => compare ? (id === 'l.output' || id === 'r.output') : st.view === id;
+
+    const HEAD = 36, ROW = 28, SEC = 26, PADB = 10, GAP = 24;
+    const heightOf = (n) => n.id === st.sel ? HEAD + cat[n.type].sections.reduce((a, sec) => a + SEC + sec.rows.length * ROW, 0) + PADB : HEAD;
+    const W = branched ? 250 : 280, X0 = 24, Y0 = 80;
+    const place = (list, x, y) => list.map((n) => { const h = heightOf(n), o = { n, x, y, h }; y += h + GAP; return o; });
+    const keep = (n) => n.type !== 'source' && n.type !== 'output';
+    const shared = st.nodes.filter((n) => !n.br && keep(n)), L = st.nodes.filter((n) => n.br === 'l' && keep(n)), R = st.nodes.filter((n) => n.br === 'r' && keep(n));
+    let placed = [], wirePath = '', vx;
+    const colWires = (pl) => pl.slice(1).map((o, i) => { const prev = pl[i]; const cx = prev.x + W / 2; return 'M' + cx + ' ' + (prev.y + prev.h) + ' V' + o.y; }).join(' ');
+    if (!branched) {
+      placed = place(shared, X0, Y0);
+      wirePath = colWires(placed);
+      vx = X0 + W + 110;
+    } else {
+      const colGap = 28, total = W * 2 + colGap;
+      const sp = place(shared, X0 + (total - W) / 2, Y0);
+      const last = sp[sp.length - 1], J = last.y + last.h + 20, BY = J + 24;
+      const lp = place(L, X0, BY), rp = place(R, X0 + W + colGap, BY);
+      placed = sp.concat(lp, rp);
+      const cS = last.x + W / 2, cL = X0 + W / 2, cR = X0 + W + colGap + W / 2, r = 8;
+      wirePath = colWires(sp) + ' ' + colWires(lp) + ' ' + colWires(rp)
+        + ' M' + cS + ' ' + (last.y + last.h) + ' V' + (J - r) + ' Q' + cS + ' ' + J + ' ' + (cS - r) + ' ' + J + ' H' + (cL + r) + ' Q' + cL + ' ' + J + ' ' + cL + ' ' + (J + r) + ' V' + BY
+        + ' M' + cS + ' ' + (J - r) + ' Q' + cS + ' ' + J + ' ' + (cS + r) + ' ' + J + ' H' + (cR - r) + ' Q' + cR + ' ' + J + ' ' + cR + ' ' + (J + r) + ' V' + BY;
+      vx = X0 + total + 100;
+    }
+    const VMID = 40 + (878 - 40 - 32) / 2;
+    const viewWire = (o) => {
+      const sx = o.x + W, sy = o.y + 17, ex = vx - 1, mx = vx - 44, r = 10;
+      if (Math.abs(VMID - sy) < 2 * r) return 'M' + sx + ' ' + sy + ' H' + mx + ' V' + VMID + ' H' + ex;
+      const d = VMID > sy ? 1 : -1;
+      return 'M' + sx + ' ' + sy + ' H' + (mx - r) + ' Q' + mx + ' ' + sy + ' ' + mx + ' ' + (sy + d * r) + ' V' + (VMID - d * r) + ' Q' + mx + ' ' + VMID + ' ' + (mx + r) + ' ' + VMID + ' H' + ex;
+    };
+    const gaps = [], lastIds = {};
+    const colGaps = (pl) => { pl.slice(1).forEach((o, i) => { const prev = pl[i]; gaps.push({ x: prev.x + W / 2, y: (prev.y + prev.h + o.y) / 2, after: prev.n.id, label: 'Insert a node after ' + cat[prev.n.type].label }); }); if (pl.length) lastIds[pl[pl.length - 1].n.id] = true; };
+    if (!branched) colGaps(placed); else { colGaps(placed.filter((o) => !o.n.br)); delete lastIds[placed.filter((o) => !o.n.br).slice(-1)[0].n.id]; colGaps(placed.filter((o) => o.n.br === 'l')); colGaps(placed.filter((o) => o.n.br === 'r')); }
+    const openAdder = (after, x, y) => this.update((p) => ({ ...p, adder: { after, x, y } }));
+    const first = placed[0], fcx = first.x + W / 2, k = 8, srcY = 183 + 58 * s.photo, BOT = 852, mx = vx - 44;
+    wirePath = 'M' + fcx + ' 44 V' + first.y + ' ' + wirePath;
+
+    const row = (node, q) => {
+      const key = node.id + '.' + q.k, id = 'w-' + node.id.replace('.', '-') + '-' + (q.k || 'file');
+      const set = (value) => this.update((p) => ({ ...p, modified: true, v: { ...p.v, [key]: value } }));
+      const r = { isSlider: q.t === 's', isSelect: q.t === 'sel', isCheck: q.t === 'chk', isText: q.t === 'txt', label: q.l, id, accent: A.main, accentStrong: A.strong };
+      if (q.t === 's') {
+        const v = st.v[key], sl = this.sliderModel(q);
+        const pos = sl.toPos(v) * 100, zero = sl.toPos(Math.min(q.max, Math.max(q.min, 0))) * 100;
+        const clean = (x) => { const r2 = Math.round(x / q.step) * q.step; return parseFloat(r2.toFixed(4)); };
+        r.ladderDown = (e) => { if (e.button !== 1) return; e.preventDefault(); this.openLadder(e, key, q); };
+        Object.assign(r, { min: q.min, max: q.max, step: q.step, value: v, pos: pos.toFixed(2), rangeVal: Math.round(pos * 10),
+          fillLeft: Math.min(pos, zero).toFixed(2), fillW: Math.abs(pos - zero).toFixed(2),
+          ticks: sl.ticks.map((t) => ({ left: (sl.toPos(t) * 100).toFixed(2), h: 6, c: '#80848C' })),
+          changePos: (e) => {
+            const pp = parseInt(e.target.value, 10) / 1000;
+            const hit = sl.ticks.find((t) => Math.abs(sl.toPos(t) - pp) < 0.02);
+            set(hit !== undefined ? hit : Math.min(q.max, Math.max(q.min, clean(sl.fromPos(pp)))));
+          },
+          change: (e) => { const x = parseFloat(e.target.value); if (!isNaN(x)) set(Math.min(q.max, Math.max(q.min, x))); } });
+      }
+      if (q.t === 'sel') Object.assign(r, { value: st.v[key], opts: q.opts.map((o) => ({ v: o })), change: (e) => set(e.target.value) });
+      if (q.t === 'chk') Object.assign(r, { checked: !!st.v[key], change: (e) => set(e.target.checked) });
+      if (q.t === 'txt') r.value = ph.name + '.DNG';
+      return r;
+    };
+    const nodes = placed.map((o) => {
+      const n = o.n, c = cat[n.type], sel = st.sel === n.id, on = viewed(n.id);
+      const off = !!st.off[n.id];
+      return {
+        x: o.x, y: o.y, w: W, name: c.label + (n.br === 'l' && n.type === 'output' ? ' · left' : n.br === 'r' && n.type === 'output' ? ' · right' : ''), icon: c.icon,
+        border: sel ? A.border : '#4E5157', headBg: sel ? A.headBg : '#393B40', cellLine: sel ? A.cellLine : '#4A4D53',
+        iconColor: sel ? A.icon : '#B4B8BF', headRadius: sel ? '0' : '4px', eyeRadius: sel ? '0' : '4px',
+        expanded: sel, expandedAttr: sel ? 'true' : 'false',
+        nameColor: off ? '#80848C' : '#E6E8EB', nameDeco: off ? 'line-through' : 'none',
+        offPressed: off ? 'true' : 'false', offLabel: (off ? 'Enable ' : 'Disable ') + c.label,
+        offBg: off ? '#4A3B1F' : 'transparent', offColor: off ? '#E3AE4F' : '#80848C',
+        isLast: !!lastIds[n.id], notLast: !lastIds[n.id],
+        addAfter: () => openAdder(n.id, o.x + W / 2, o.y + o.h + 12),
+        offOn: sel || off ? 'on' : '', eyeOn: sel || on ? 'on' : '',
+        toggleOff: () => this.update((p) => ({ ...p, off: { ...p.off, [n.id]: !p.off[n.id] } })),
+        viewing: on, eyeBg: on ? A.strong : 'transparent', eyeColor: on ? (A.onIcon || '#FFFFFF') : '#80848C',
+        eyePressed: on ? 'true' : 'false', eyeLabel: 'Send ' + c.label + ' to the viewer',
+        sections: sel ? c.sections.map((sec) => ({ title: sec.title, rows: sec.rows.map((q) => row(n, q)) })) : [],
+        pick: () => this.update((p) => ({ ...p, sel: n.id })),
+        view: () => this.update((p) => ({ ...p, view: n.id, compare: false }))
+      };
+    });
+    const ends = compare ? ['l.output', 'r.output'] : [st.view];
+    const prints = ends.map((id) => ({ ...this.look(pathTo(id), val), h: compare ? '520px' : '100%', maxW: compare ? '48%' : '100%' }));
+    const vt = byId(st.view);
+    const viewLook = this.look(pathTo(st.view), val);
+    const og = st.original;
+    const ad = st.adder;
+    const addTypes = ['exposure', 'contrast', 'burn', 'grain', 'border'];
+    const insert = (type) => {
+      const i = this.state.photo, cur = this.state.ps[i], after = cur.nodes.find((n) => n.id === cur.adder.after);
+      const id = (after.br ? after.br + '.' : '') + type + '-' + this.state.seq;
+      const nodesNew = cur.nodes.slice(); nodesNew.splice(nodesNew.indexOf(after) + 1, 0, { id, type, br: after.br });
+      const vNew = { ...cur.v }; this.paramsOf(cat[type]).forEach((q) => { if (q.k) vNew[id + '.' + q.k] = q.d; });
+      const view = cur.view === after.id ? id : cur.view;
+      this.setState({ seq: this.state.seq + 1, q: '', ps: { ...this.state.ps, [i]: { ...cur, nodes: nodesNew, v: vNew, sel: id, view, adder: null, modified: true } } });
+    };
+    const ql = s.q.trim().toLowerCase();
+    const addItems = addTypes.filter((t) => !ql || cat[t].label.toLowerCase().includes(ql)).map((t) => ({ label: cat[t].label, icon: cat[t].icon, pick: () => insert(t) }));
+    const LAD = s.ladder;
+    const lval = LAD ? st.v[LAD.key] : 0;
+    const ladderVals = LAD ? {
+      ladderOpen: true, lx: Math.max(4, Math.round(LAD.x - 74)), ly: Math.max(4, Math.min(900 - 30 - 28 * LAD.steps.length - 4, Math.round(LAD.top))),
+      ladderLabel: LAD.label, ladderValue: String(parseFloat(Number(lval).toFixed(4))), ladderCursor: LAD.pinned ? 'default' : 'ew-resize',
+      ladderRows: LAD.steps.map((stp, i) => ({ step: String(stp), pinned: LAD.pinned, bg: i === LAD.active ? A.headBg : 'transparent', color: i === LAD.active ? '#FFFFFF' : '#B4B8BF',
+        dec: () => this.setLadderValue(this.state.ladder, this.state.ps[this.state.photo].v[LAD.key] - stp, { active: i }),
+        inc: () => this.setLadderValue(this.state.ladder, this.state.ps[this.state.photo].v[LAD.key] + stp, { active: i }) }))
+    } : { ladderOpen: false, ladderRows: [] };
+    return {
+      ...ladderVals,
+      ladderMove: (e) => {
+        const LL = this.state.ladder; if (!LL || LL.pinned) return;
+        const x = (e.clientX - LL.rl) / LL.sc, y = (e.clientY - LL.rt) / LL.sc;
+        const row = Math.max(0, Math.min(LL.steps.length - 1, Math.floor((y - LL.top - 30) / 28)));
+        const curVal = this.state.ps[this.state.photo].v[LL.key];
+        let anchorX = LL.anchorX, anchorVal = LL.anchorVal;
+        if (row !== LL.active) { anchorX = x; anchorVal = curVal; }
+        const units = Math.trunc((x - anchorX) / 10);
+        const dragged = LL.dragged || Math.abs(x - LL.x) > 3;
+        this.setLadderValue(LL, anchorVal + units * LL.steps[row], { active: row, anchorX, anchorVal, dragged });
+      },
+      ladderUp: () => { const LL = this.state.ladder; if (!LL || LL.pinned) return; this.setState({ ladder: LL.dragged ? null : { ...LL, pinned: true } }); },
+      ladderClose: () => { const LL = this.state.ladder; if (LL && LL.pinned) this.setState({ ladder: null }); },
+      ladderStop: (e) => e.stopPropagation(),
+      ac: A,
+      showHist: !!this.props.histogram, histPath: this.props.histogram ? this.histPath(ph.src, viewLook) : '',
+      stripBg: this.props.plainStrip ? 'transparent' : this.props.subtleStrip ? '#242528' : '#2B2D30', stripLine: this.props.plainStrip || this.props.subtleStrip ? 'transparent' : '#393B40',
+      gw: (branched ? X0 + 2 * W + 28 : X0 + W) + 24,
+      gLeft: photoLeft ? 'auto' : '0', gRight: photoLeft ? '0' : 'auto',
+      histW: Math.round(256 * GS), histH: Math.round(64 * GS),
+      gs: GS, gH: (100 / GS).toFixed(3) + '%', gOrigin: photoLeft ? 'top right' : 'top left',
+      vLeft: photoLeft ? '40px' : Math.round(vx * GS) + 'px', vRight: photoLeft ? 'calc(' + Math.round(((branched ? X0 + 2 * W + 28 : X0 + W) + 24) * GS + 40) + 'px + ' + SHIFT + '%)' : '32px',
+      vJustify: photoLeft ? 'center' : 'flex-start',
+      labelRight: photoLeft ? ((branched ? X0 + 2 * W + 28 : X0 + W) + 24 + 40) + 'px' : '24px',
+      gaps: gaps.map((g) => ({ ...g, add: () => openAdder(g.after, g.x, g.y + 12) })),
+      adderOpen: !!ad, adderX: ad ? Math.max(8, ad.x - 110) : 0, adderY: ad ? Math.min(878 - 230, ad.y) : 0,
+      closeAdder: () => this.update((p) => ({ ...p, adder: null })),
+      addItems, noItems: addItems.length === 0, q: s.q, changeQ: (e) => this.setState({ q: e.target.value }),
+      src: ph.src, alt: ph.alt, aspect: ph.aspect, fileName: ph.name, srcY, topX: placed[0].x + W / 2, comboX: placed[0].x, comboW: W,
+      preset: st.preset, modified: st.modified, presetOpts: Object.keys(this.presets()).map((k) => ({ v: k })),
+      changePreset: (e) => this.applyPreset(e.target.value),
+      nodes, wirePath, vx, prints,
+      original: og ? 'true' : 'false', ogBg: 'transparent', ogBorder: 'transparent', ogColor: og ? A.light : '#B4B8BF',
+      ogLabel: og ? 'Showing original — click to show edits' : 'Show original (all nodes off)',
+      toggleOriginal: () => this.update((p) => ({ ...p, original: !p.original })),
+      viewName: og ? 'original' : cat[vt.type].label + (vt.br ? (vt.br === 'l' ? ' · left branch' : ' · right branch') : ''),
+      folders: [['London', true], ['Lisbon', false], ['Scans', false]].map(([name, cur]) => ({
+        name, current: cur ? 'true' : 'false', color: cur ? '#DFE1E5' : '#9DA0A8', fill: cur ? A.dim : 'none', stroke: cur ? A.light : '#9DA0A8'
+      })),
+      thumbs: photos.map((p, i) => ({
+        src: p.src, aspect: p.aspect, name: p.name, current: i === s.photo ? 'true' : 'false',
+        ring: i === s.photo ? A.main : 'transparent', op: i === s.photo ? 1 : 0.65,
+        pick: () => this.setState({ photo: i })
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

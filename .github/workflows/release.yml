@@ -1,0 +1,71 @@
+# Builds a release of Graft for Windows. Push a tag to make one:
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# It ends as a draft under Releases, with the zip attached: read it over, then publish it.
+# Run by hand (Actions › Release › Run workflow) it only builds the zip, to try it out.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_ABOUT: cargo-about-0.9.3-x86_64-pc-windows-msvc
+  CARGO_ABOUT_SHA256: 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but Cargo.toml says $version. Change the version there first."
+            exit 1
+          fi
+          echo "NAME=graft-$version-windows-x64" >> "$GITHUB_ENV"
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build
+        run: cargo build --release --locked -p graft-app
+      - name: Third-party licences
+        run: |
+          curl -sSfLO "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$CARGO_ABOUT.tar.gz"
+          echo "$CARGO_ABOUT_SHA256  $CARGO_ABOUT.tar.gz" | sha256sum -c -
+          tar xzf "$CARGO_ABOUT.tar.gz"
+          "./$CARGO_ABOUT/cargo-about.exe" generate --locked -c packaging/about.toml \
+            -m crates/graft-app/Cargo.toml -o third-party-licences.html packaging/licences.hbs
+      - name: Zip
+        run: |
+          mkdir -p "out/$NAME/licences"
+          cp target/release/graft.exe LICENSE "out/$NAME/"
+          cp packaging/README.txt "out/$NAME/README.txt"
+          cp third-party-licences.html "out/$NAME/licences/"
+          cp crates/graft-raw/libraw/LICENSE.LGPL "out/$NAME/licences/LibRaw-LGPL-2.1.txt"
+          cp crates/graft-raw/libraw/COPYRIGHT "out/$NAME/licences/LibRaw-COPYRIGHT.txt"
+          cp crates/graft-lens/lensfun/LICENSE-CC-BY-SA-3.0.txt "out/$NAME/licences/lensfun-database-CC-BY-SA-3.0.txt"
+          cp assets/fonts/OFL.txt "out/$NAME/licences/IBM-Plex-OFL-1.1.txt"
+          cd out && 7z a -tzip "$NAME.zip" "$NAME"
+          sha256sum "$NAME.zip" | tee "$NAME.zip.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.NAME }}
+          path: out/${{ env.NAME }}.zip
+      - name: Draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "out/$NAME.zip" "out/$NAME.zip.sha256" \
+            --draft --title "Graft ${GITHUB_REF_NAME#v}" --generate-notes

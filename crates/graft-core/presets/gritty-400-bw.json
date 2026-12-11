@@ -1,0 +1,22 @@
+{
+  "format": 2,
+  "id": "gritty-400-bw",
+  "name": "Gritty 400 B&W",
+  "group": "bw",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "film",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "stock": "mono-400",
+        "paper": "fibre-neutral",
+        "push": 1.0,
+        "grain_amount": 55.0
+      }
+    }
+  ]
+}

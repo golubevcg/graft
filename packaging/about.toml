@@ -1,0 +1,30 @@
+# cargo-about: lists every Rust crate in Graft with its licence, for the release zip and the
+# guide's licences page. From the repository's root:
+#
+#   cargo about generate -c packaging/about.toml -m crates/graft-app/Cargo.toml \
+#       -o third-party-licences.html packaging/licences.hbs
+#
+# The parts that aren't crates (LibRaw, lensfun's database, IBM Plex) are written out in
+# licences.hbs. A crate with a licence that isn't listed here stops the build: check that it can
+# be combined with the GPL 3.0 before adding it. (For Slint, GPL-3.0-only is the one Graft uses.)
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Zlib",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "BSL-1.0",
+    "0BSD",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "OFL-1.1",
+    "GPL-3.0-only",
+]
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Graft's own crates: their licence is the LICENSE file.
+private = { ignore = true }

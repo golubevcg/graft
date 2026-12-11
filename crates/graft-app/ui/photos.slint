@@ -1,0 +1,1627 @@
+// The photos: the slim filmstrip at the left, the toolbar under the photo, and the organising
+// drawer that slides over the photo (folders, groups, a filtered grid, importing).
+// docs/UI_SPEC.md, "Photos".
+
+import { Theme, MenuItem, MenuPanel, MenuSeparator } from "common.slint";
+
+// One photo in the strip and the drawer's grid.
+export struct PhotoData {
+    id: int,
+    thumb: image,
+    // The open photo.
+    selected: bool,
+    // Picked with others in the strip (Ctrl / Shift-click): a paste, a sync or a preset goes
+    // to them all.
+    picked: bool,
+    // Selected in the drawer.
+    chosen: bool,
+    // File name without its extension.
+    name: string,
+    // 0–5 stars; flag 1 picked, -1 rejected.
+    rating: int,
+    flag: int,
+    // It has an edit file.
+    edited: bool,
+}
+
+// A row of the drawer's sidebar.
+export struct SourceRow {
+    // 0 a year (its folders under it), 1 a folder, 2 a group, 3 RECENT's entry.
+    kind: int,
+    // The folder's or group's id; a year's year.
+    id: int,
+    name: string,
+    count: int,
+    selected: bool,
+    // A year whose folders are shown.
+    open: bool,
+}
+
+// Icons (16 × 16 viewbox).
+export global Icons {
+    out property <string> folder: "M1.5 3.5h4.2l1.4 1.5h7.4v7.5H1.5z";
+    // A group: two pages side by side.
+    out property <string> group: "M2 3h5v10H2z M9 3h5v10H9z";
+    out property <string> recent: "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0-12 M8 5v3.2l2.2 1.6";
+    // Four squares, filled (at 12 px, outlines would run into each other): drawn at 12 px,
+    // 3 px squares 2 px apart, on whole pixels at 100%.
+    out property <string> grid: "M2.6667 2.6667h4v4h-4z M9.3333 2.6667h4v4h-4z M2.6667 9.3333h4v4h-4z M9.3333 9.3333h4v4h-4z";
+    out property <string> plus: "M8 3v10 M3 8h10";
+    out property <string> back: "M10 3L5 8l5 5";
+    out property <string> forward: "M6 3l5 5l-5 5";
+    out property <string> star: "M8 1l2.1 4.4l4.8 0.6l-3.5 3.4l0.9 4.8L8 11.9l-4.3 2.3l0.9-4.8L1.1 6l4.8-0.6z";
+}
+
+// Stars, filled up to the rating.
+export component Stars inherits Rectangle {
+    in property <int> rating;
+    in property <length> size: 8px;
+    in property <length> gap: 1.5px;
+    width: 5 * root.size + 4 * root.gap;
+    height: root.size;
+    for i in 5: Path {
+        x: i * (root.size + root.gap);
+        y: 0;
+        width: root.size;
+        height: root.size;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: Icons.star;
+        fill: i < root.rating ? Theme.amber : Theme.node-border;
+    }
+}
+
+// A small ▾ (Plex has no glyph for it).
+export component Caret inherits Path {
+    in property <color> color: Theme.text-2;
+    width: 7px;
+    height: 7px;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    commands: "M1 4.5h14L8 12.5z";
+    fill: root.color;
+}
+
+// A thumbnail fitted into its box (contain), the box's empty part left clear; the teal ring
+// (2 px, 2 px off the photo) when `ring`, a fainter one when `soft-ring`.
+component Thumb inherits Rectangle {
+    in property <image> source;
+    in property <bool> ring;
+    in property <bool> soft-ring;
+    private property <float> aspect: root.source.width > 0 ? root.source.width / root.source.height : 4 / 3;
+    out property <length> iw: min(root.width, root.height * root.aspect);
+    out property <length> ih: root.iw / root.aspect;
+    out property <length> ix: (root.width - root.iw) / 2;
+    out property <length> iy: (root.height - root.ih) / 2;
+    if root.ring || root.soft-ring: Rectangle {
+        x: root.ix - 4px;
+        y: root.iy - 4px;
+        width: root.iw + 8px;
+        height: root.ih + 8px;
+        border-radius: 3px;
+        border-width: 2px;
+        border-color: root.ring ? Theme.teal : Theme.teal-head;
+    }
+    Rectangle {
+        x: root.ix;
+        y: root.iy;
+        width: root.iw;
+        height: root.ih;
+        background: root.source.width > 0 ? transparent : Theme.line;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.source;
+            image-fit: fill;
+        }
+    }
+}
+
+// A small round icon button with a 1 px outline (the strip's grid button, the drawer's ‹).
+component OutlineButton inherits Rectangle {
+    in property <string> icon;
+    in property <length> icon-size: 12px;
+    // The icon's shapes filled rather than outlined.
+    in property <bool> filled;
+    callback clicked();
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.node-border : Theme.input-border;
+    background: touch.has-hover ? Theme.line : transparent;
+    Path {
+        width: root.icon-size;
+        height: root.icon-size;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.icon;
+        fill: !root.filled ? transparent : touch.has-hover ? Theme.text : Theme.text-2;
+        stroke: root.filled ? transparent : touch.has-hover ? Theme.text : Theme.text-2;
+        stroke-width: root.filled ? 0px : 1.4px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A tooltip: the item's name, and a sentence on what it does.
+export component Tooltip inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    width: min(240px, max(title-text.preferred-width, body.preferred-width) + 20px);
+    height: tip-layout.preferred-height;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.node-border;
+    border-radius: 5px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-blur: 6px;
+    drop-shadow-color: #00000059;
+    tip-layout := VerticalLayout {
+        padding: 7px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 2px;
+        title-text := Text {
+            text: root.title;
+            font-size: 11.5px;
+            font-weight: 500;
+            color: Theme.text;
+        }
+        body := Text {
+            text: root.text;
+            font-size: 11px;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// ── The filmstrip ───────────────────────────────────────────────────────────────────────
+// The source's name (with its icon), how many photos, the grid button; then its photos, as
+// the drawer filters and sorts them. Hover: the stars and the edited dot under a thumbnail.
+export component PhotoStrip inherits Rectangle {
+    in property <[PhotoData]> photos;
+    in property <string> source-name;
+    in property <string> source-icon: Icons.folder;
+    in property <string> count-text;
+    // The open photo's place in `photos` (scrolled into view when it changes).
+    in property <int> current-index: -1;
+    callback open-drawer();
+    // A thumbnail clicked: 0 plain, 1 with Ctrl, 2 with Shift.
+    callback clicked(int, int);
+    // A right-click on a thumbnail (photo, window position).
+    callback menu(int, length, length);
+    // Resting on the source's name: its tooltip, the name in full (window position); off it.
+    callback name-tip(length, length);
+    callback name-tip-end();
+
+    background: Theme.surface;
+    clip: true;
+
+    // The source's name takes two lines before it is shortened; the head grows by the second.
+    private property <length> name-h: max(24px, min(name-text.preferred-height, 34px) + 2px);
+    private property <length> head: 64px + root.name-h - 24px;
+    // The name's tooltip has shown for this hover.
+    private property <bool> name-tipped;
+    private property <length> box-w: 84px;
+    private property <length> box-h: 62px;
+    // A thumbnail's place: 4 px above it, its 62 px, the stars' 10 px below.
+    private property <length> pitch: 76px;
+
+    // Swallow clicks on the empty strip (they'd pan the canvas underneath).
+    TouchArea { }
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.line;
+    }
+
+    // The source: its icon and name (a click opens the drawer), the count, the grid button.
+    name-area := TouchArea {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: root.name-h;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.name-tip-end();
+            root.open-drawer();
+        }
+        changed has-hover => {
+            if (!self.has-hover) {
+                root.name-tipped = false;
+                root.name-tip-end();
+            }
+        }
+        Timer {
+            interval: 500ms;
+            running: name-area.has-hover && !root.name-tipped && root.source-name != "";
+            triggered => {
+                root.name-tipped = true;
+                root.name-tip(name-area.absolute-position.x + name-area.mouse-x, name-area.absolute-position.y + name-area.mouse-y);
+            }
+        }
+        Path {
+            x: 4px;
+            y: (24px - self.height) / 2;
+            width: 13px;
+            height: 13px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: root.source-icon;
+            stroke: name-area.has-hover ? Theme.teal-light : Theme.text-2;
+            stroke-width: 1.3px;
+            stroke-line-join: round;
+        }
+        name-text := Text {
+            x: 22px;
+            y: (parent.height - self.height) / 2;
+            width: parent.width - 22px;
+            height: min(self.preferred-height, 34px);
+            text: root.source-name;
+            font-size: 12.5px;
+            color: name-area.has-hover ? Theme.teal-light : Theme.text;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 12px;
+        y: root.head - 28px;
+        height: 16px;
+        text: root.count-text;
+        font-size: 10.5px;
+        font-family: "IBM Plex Mono";
+        color: Theme.text-4;
+        vertical-alignment: center;
+    }
+    OutlineButton {
+        x: parent.width - 12px - self.width - 1px;
+        y: root.head - 31px;
+        icon: Icons.grid;
+        filled: true;
+        clicked => {
+            root.open-drawer();
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: root.head;
+        width: parent.width - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    list := Flickable {
+        x: 0;
+        y: root.head + 1px;
+        width: parent.width - 1px;
+        height: parent.height - self.y;
+        interactive: false;
+        content-height: root.photos.length * root.pitch + 12px;
+        // Only the thumbnails in view exist.
+        private property <int> first: max(0, floor(-self.content-y / root.pitch) - 1);
+        private property <int> count: max(0, min(root.photos.length - self.first, ceil(self.height / root.pitch) + 2));
+        for i in list.count: Rectangle {
+            private property <int> index: list.first + i;
+            private property <PhotoData> data: root.photos[self.index];
+            x: 0;
+            y: 8px + self.index * root.pitch;
+            width: list.width;
+            height: root.pitch;
+            thumb := Thumb {
+                x: (parent.width - root.box-w) / 2;
+                y: 4px;
+                width: root.box-w;
+                height: root.box-h;
+                source: data.thumb;
+                ring: data.selected;
+                soft-ring: data.picked && !data.selected;
+            }
+            if touch.has-hover: Stars {
+                x: thumb.x + thumb.ix;
+                y: thumb.y + thumb.iy + thumb.ih + 4px;
+                rating: data.rating;
+                size: 7px;
+                gap: 1px;
+            }
+            if touch.has-hover && data.edited: Rectangle {
+                x: thumb.x + thumb.ix + thumb.iw - 6px;
+                y: thumb.y + thumb.iy + thumb.ih + 4.5px;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.teal;
+            }
+            touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up && self.has-hover) {
+                        root.clicked(data.id, e.modifiers.control ? 1 : e.modifiers.shift ? 2 : 0);
+                    } else if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                        root.menu(data.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+            }
+        }
+    }
+
+    // Keep the open photo in view.
+    changed current-index => {
+        if (root.current-index >= 0) {
+            let top = 8px + root.current-index * root.pitch;
+            if (top + list.content-y < 0) {
+                list.content-y = -top + 4px;
+            } else if (top + root.pitch + list.content-y > list.height) {
+                list.content-y = min(0px, list.height - top - root.pitch - 4px);
+            }
+        }
+    }
+}
+
+// The "›" tab on the strip's right edge: opens the drawer.
+// The tab that opens the drawer, on the strip's edge, half-way down; with `back`, the one that
+// closes it, in the same place on the drawer's edge.
+export component DrawerTab inherits Rectangle {
+    in property <bool> back;
+    callback clicked();
+    width: 12px;
+    height: 40px;
+    border-radius: 3px;
+    background: touch.has-hover ? Theme.line : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    // Over the strip's own line on its left.
+    Rectangle {
+        x: 0;
+        y: 1px;
+        width: 2px;
+        height: parent.height - 2px;
+        background: parent.background;
+    }
+    Path {
+        x: 2px;
+        width: 8px;
+        height: 8px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.back ? Icons.back : Icons.forward;
+        stroke: touch.has-hover ? Theme.text : Theme.text-2;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// ── The photo toolbar ───────────────────────────────────────────────────────────────────
+// Bottom centre of the photo area: guides, the clipping warning, the histogram, the loupe,
+// before/after, then the zoom ("Fit · 41%": a click offers Fit, 100%, 200%). Each item's
+// tooltip: its name and what it does.
+component ToolbarItem inherits Rectangle {
+    in property <string> icon;
+    in property <bool> active;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+    width: 30px;
+    height: 28px;
+    border-radius: 5px;
+    background: touch.has-hover ? #FFFFFF0F : transparent;
+    Path {
+        width: 16px;
+        height: 16px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.icon;
+        stroke: root.active ? Theme.teal-light : touch.has-hover ? Theme.text : Theme.text-2;
+        stroke-width: 1.4px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component PhotoToolbar inherits Rectangle {
+    in property <bool> guides-on;
+    in property <bool> clip-on;
+    in property <bool> histogram-on;
+    in property <bool> loupe-on;
+    in property <bool> before-on;
+    in property <string> zoom-text;
+    // Over a zoomed photo, the pointer away: faded.
+    in property <bool> faded;
+    // Off the photo, on the workspace's paper: its fill opaque (the same shade over the
+    // workspace's grey), so the grain stays off it.
+    in property <bool> solid;
+    callback guides();
+    callback clipping();
+    callback histogram();
+    callback loupe();
+    callback before();
+    // 0 fit, 1 100%, 2 200%.
+    callback zoom(int);
+
+    width: row.preferred-width;
+    height: 32px;
+    border-radius: 7px;
+    background: root.solid ? #262A2B : #282C2DD9;
+    border-width: 1px;
+    border-color: Theme.line;
+    opacity: root.faded ? 0.4 : 1;
+    animate opacity {
+        duration: 180ms;
+        easing: ease-out;
+    }
+
+    // The item whose tooltip shows (after a moment's hover), -1 none.
+    private property <int> hover: -1;
+    private property <int> tip: -1;
+    private property <length> tip-x;
+    changed hover => {
+        if (root.hover < 0) {
+            root.tip = -1;
+        }
+    }
+    Timer {
+        interval: 550ms;
+        running: root.hover >= 0 && root.tip != root.hover;
+        triggered => {
+            root.tip = root.hover;
+        }
+    }
+    function hovering(i: int, on: bool, x: length) {
+        if (on) {
+            root.hover = i;
+            root.tip-x = x;
+            if (root.tip >= 0) {
+                root.tip = i;
+            }
+        } else if (root.hover == i) {
+            root.hover = -1;
+        }
+    }
+
+    row := HorizontalLayout {
+        padding: 2px;
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 2px;
+        alignment: center;
+        // A thirds grid in a frame.
+        i0 := ToolbarItem {
+            icon: "M2.5 2.5h11v11h-11z M6.17 2.5v11 M9.83 2.5v11 M2.5 6.17h11 M2.5 9.83h11";
+            active: root.guides-on;
+            clicked => {
+                root.guides();
+            }
+            changed hovered => {
+                root.hovering(0, self.hovered, self.x + self.width / 2);
+            }
+        }
+        // A right triangle: the clipped corner.
+        i1 := ToolbarItem {
+            icon: "M2.5 13.5h11v-11z M7 13.5v-3.5h3.5";
+            active: root.clip-on;
+            clicked => {
+                root.clipping();
+            }
+            changed hovered => {
+                root.hovering(1, self.hovered, self.x + self.width / 2);
+            }
+        }
+        // A histogram's peak.
+        i2 := ToolbarItem {
+            icon: "M1.5 13l4-6l2.5 3l3-6.5l3.5 9.5";
+            active: root.histogram-on;
+            clicked => {
+                root.histogram();
+            }
+            changed hovered => {
+                root.hovering(2, self.hovered, self.x + self.width / 2);
+            }
+        }
+        i3 := ToolbarItem {
+            icon: "M6.5 2a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9 M9.8 9.8L14 14";
+            active: root.loupe-on;
+            clicked => {
+                root.loupe();
+            }
+            changed hovered => {
+                root.hovering(3, self.hovered, self.x + self.width / 2);
+            }
+        }
+        i4 := ToolbarItem {
+            icon: "M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z M10 8a2 2 0 1 1-4 0a2 2 0 1 1 4 0z";
+            active: root.before-on;
+            clicked => {
+                root.before();
+            }
+            changed hovered => {
+                root.hovering(4, self.hovered, self.x + self.width / 2);
+            }
+        }
+        Rectangle {
+            width: 9px;
+            Rectangle {
+                width: 1px;
+                height: 16px;
+                background: Theme.node-border;
+            }
+        }
+        zoom-item := Rectangle {
+            width: zoom-label.preferred-width + 16px;
+            border-radius: 5px;
+            background: zoom-touch.has-hover ? #FFFFFF0F : transparent;
+            zoom-label := Text {
+                text: root.zoom-text;
+                font-size: 11px;
+                font-family: "IBM Plex Mono";
+                color: zoom-touch.has-hover ? Theme.text : Theme.text-2;
+                vertical-alignment: center;
+            }
+            zoom-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    root.tip = -1;
+                    zoom-menu.show();
+                }
+                changed has-hover => {
+                    root.hovering(5, self.has-hover, zoom-item.x + zoom-item.width / 2);
+                }
+            }
+        }
+    }
+
+    if root.tip >= 0: Tooltip {
+        x: clamp(root.tip-x - self.width / 2, -60px, root.width - self.width + 60px);
+        y: -self.height - 8px;
+        title: root.tip == 0 ? "Grid guides  (O)"
+            : root.tip == 1 ? "Clipping warning  (J)"
+            : root.tip == 2 ? "Histogram  (H)"
+            : root.tip == 3 ? "Loupe  (Z)"
+            : root.tip == 4 ? "Before / after  (\\)"
+            : "Zoom  (F fits)";
+        text: root.tip == 0 ? "Lays thirds, a grid, the golden ratio or diagonals over the photo; click again for the next."
+            : root.tip == 1 ? "Shows clipped highlights in red and crushed shadows in blue."
+            : root.tip == 2 ? "Shows or hides the histogram under the nodes."
+            : root.tip == 3 ? "A magnifier that follows the pointer over the photo."
+            : root.tip == 4 ? "Shows the photo with every node turned off."
+            : "Fits the photo, or shows it at 100% or 200%.";
+    }
+
+    zoom-menu := PopupWindow {
+        x: zoom-item.x + zoom-item.width / 2 - 50px;
+        y: -3 * 24px - 8px - 6px;
+        width: 100px;
+        height: 3 * 24px + 8px;
+        MenuPanel {
+            VerticalLayout {
+                padding: 4px;
+                MenuItem {
+                    text: "Fit";
+                    shortcut: "F";
+                    clicked => {
+                        root.zoom(0);
+                    }
+                }
+                MenuItem {
+                    text: "100%";
+                    clicked => {
+                        root.zoom(1);
+                    }
+                }
+                MenuItem {
+                    text: "200%";
+                    clicked => {
+                        root.zoom(2);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── The organising drawer ───────────────────────────────────────────────────────────────
+
+// A sidebar section's title ("FOLDERS"), with its "+" while the pointer is over the sidebar.
+component SectionTitle inherits Rectangle {
+    in property <string> text;
+    in property <bool> plus-shown;
+    // Beside the "+" while it is hovered: what it does.
+    in property <string> plus-label;
+    callback plus();
+    height: 30px;
+    Text {
+        x: 18px;
+        y: 10px;
+        text: root.text;
+        font-size: 10px;
+        letter-spacing: 1px;
+        color: Theme.text-4;
+    }
+    if root.plus-shown: Rectangle {
+        x: parent.width - 32px;
+        y: 6px;
+        width: 22px;
+        height: 22px;
+        border-radius: 4px;
+        background: plus-touch.has-hover ? Theme.line : transparent;
+        Path {
+            width: 11px;
+            height: 11px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: Icons.plus;
+            stroke: plus-touch.has-hover ? Theme.text : Theme.text-2;
+            stroke-width: 1.6px;
+            stroke-line-cap: round;
+        }
+        plus-touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                root.plus();
+            }
+        }
+        if plus-touch.has-hover && root.plus-label != "": Rectangle {
+            x: -label.preferred-width - 14px;
+            y: 1px;
+            width: label.preferred-width + 10px;
+            height: 20px;
+            border-radius: 4px;
+            background: Theme.bg;
+            label := Text {
+                text: root.plus-label;
+                font-size: 11px;
+                color: Theme.teal-light;
+            }
+        }
+    }
+}
+
+// A folder, group or RECENT row: icon, name, count; a year: "▾ 2026".
+component SourceItem inherits Rectangle {
+    in property <SourceRow> item;
+    callback clicked();
+    callback menu(length, length);
+    height: root.item.kind == 0 ? 24px : 28px;
+    if root.item.kind != 0: Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        border-radius: 4px;
+        background: root.item.selected ? Theme.teal-head : touch.has-hover ? #FFFFFF0A : transparent;
+    }
+    if root.item.kind == 0: Path {
+        x: 18px;
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: 8px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.item.open ? "M2 5h12L8 12z" : "M5 2v12l7-6z";
+        fill: Theme.text-4;
+    }
+    if root.item.kind == 0: Text {
+        x: 30px;
+        text: root.item.name;
+        font-size: 11.5px;
+        color: touch.has-hover ? Theme.text-2 : Theme.text-4;
+        vertical-alignment: center;
+    }
+    if root.item.kind != 0: Path {
+        x: root.item.kind == 1 ? 28px : 18px;
+        y: (parent.height - self.height) / 2;
+        width: 13px;
+        height: 13px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.item.kind == 1 ? Icons.folder : root.item.kind == 2 ? Icons.group : Icons.recent;
+        stroke: root.item.selected ? Theme.teal-icon : Theme.text-2;
+        stroke-width: 1.2px;
+        stroke-line-join: round;
+    }
+    if root.item.kind != 0: Text {
+        x: root.item.kind == 1 ? 48px : 38px;
+        width: parent.width - self.x - 46px;
+        text: root.item.name;
+        font-size: 12.5px;
+        color: root.item.selected ? Theme.teal-icon : Theme.text;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.item.kind != 0: Text {
+        x: parent.width - 18px - self.width;
+        text: root.item.count;
+        font-size: 10.5px;
+        font-family: "IBM Plex Mono";
+        color: root.item.selected ? Theme.teal-light : Theme.text-4;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+// A filter chip: "Any ★", "★ 3+", "Picked", "Edited".
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    width: label.preferred-width + 20px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.on ? Theme.teal : touch.has-hover ? Theme.node-border : Theme.input-border;
+    background: root.on ? Theme.teal-head : transparent;
+    label := Text {
+        text: root.text;
+        font-size: 11.5px;
+        color: root.on ? Theme.teal-icon : touch.has-hover ? Theme.text : Theme.text-2;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A text button: filled teal (the default choice) or outlined.
+component ChoiceButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+    width: label.preferred-width + 30px;
+    height: 34px;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: root.primary ? Theme.teal : touch.has-hover ? Theme.text-4 : Theme.node-border;
+    background: root.primary ? (touch.has-hover ? Theme.teal-cell : Theme.teal-strong) : touch.has-hover ? Theme.line : transparent;
+    label := Text {
+        text: root.text;
+        font-size: 12.5px;
+        color: root.primary ? Theme.teal-icon : Theme.text;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// "Into group: none ▾": a label and a choice that opens a menu.
+component InlineChoice inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    callback clicked(length, length);
+    spacing: 4px;
+    Text {
+        text: root.label;
+        font-size: 12px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+    }
+    value-area := Rectangle {
+        width: value-text.preferred-width + 12px;
+        value-text := Text {
+            x: 0;
+            text: root.value;
+            font-size: 12px;
+            color: touch.has-hover ? Theme.teal-light : Theme.text;
+            vertical-alignment: center;
+        }
+        Caret {
+            x: value-text.preferred-width + 5px;
+            color: touch.has-hover ? Theme.teal-light : Theme.text;
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                root.clicked(self.absolute-position.x, self.absolute-position.y + self.height);
+            }
+        }
+    }
+}
+
+export component Drawer inherits Rectangle {
+    // The sidebar: FOLDERS (years and their folders), GROUPS, RECENT.
+    in property <[SourceRow]> folder-rows;
+    in property <[SourceRow]> group-rows;
+    in property <[SourceRow]> recent-rows;
+    // The source's photos, filtered and sorted (the strip's too).
+    in property <[PhotoData]> photos;
+    // The photo the keys are on (kept in view), -1 none.
+    in property <int> focus-index: -1;
+    // "24 photos · 15 shown (★ 3+) · 2 selected".
+    in property <string> counts;
+    in property <int> chosen-count;
+    // The filter and sort (Rust reads them on `view-changed`), the thumbnail size.
+    in-out property <int> filter-rating;
+    in-out property <bool> filter-picked;
+    in-out property <bool> filter-edited;
+    in-out property <int> sort;
+    in-out property <string> search;
+    in-out property <length> cell-size: 128px;
+    // How many thumbnails a grid row holds (for the arrow keys).
+    out property <int> columns: max(1, floor((grid.width - 2 * root.pad + root.gap) / (root.cell-size + root.gap)));
+
+    // Quick look (Space): the photo large over the grid.
+    in property <bool> quick-on;
+    in property <image> quick-image;
+    in property <string> quick-name;
+
+    // Importing: 0 not, 1 files dragged over the window, 2 dropped (or picked), the choices
+    // wait, 3 copying.
+    in property <int> import-state;
+    in property <string> import-title;
+    in property <string> import-from;
+    in property <string> import-copy;
+    in property <string> import-group;
+    in property <string> import-preset;
+    in property <string> import-note;
+    in property <[string]> preset-names;
+
+    // A source picked (kind 1 folder, 2 group, 3 RECENT; its id), a year opened or closed.
+    callback pick-source(int, int);
+    callback toggle-year(int);
+    // A right-click on a folder or group (kind, id, window position).
+    callback source-menu(int, int, length, length);
+    // The sections' "+": add a folder, a new group (from the selected photos, if any).
+    callback add-folder();
+    callback new-group();
+    callback view-changed();
+    callback cell-size-changed();
+    // A thumbnail clicked (photo; 0 plain, 1 Ctrl, 2 Shift), opened (double-click), its menu.
+    callback choose(int, int);
+    callback open-photo(int);
+    callback photo-menu(int, length, length);
+    // The footer's "Add to group ▾" (window position under it).
+    callback add-to-group-menu(length, length);
+    // Importing: the two choices, its group and preset (index; group: -1 none, a group's id).
+    callback import-keep();
+    callback import-copy-chosen();
+    callback import-cancel();
+    callback import-into(int);
+    callback import-preset-chosen(int);
+
+    private property <length> side: 200px;
+    private property <length> top: 48px;
+    private property <length> foot: 32px;
+    private property <length> pad: 16px;
+    private property <length> gap: 14px;
+
+    background: Theme.surface;
+    drop-shadow-offset-x: 4px;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #00000080;
+
+    // Clicks never reach what is under the drawer.
+    TouchArea { }
+
+    // ── Sidebar ──
+    sidebar := TouchArea {
+        x: 0;
+        y: 0;
+        width: root.side;
+        height: root.height;
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.line;
+        }
+        Flickable {
+            interactive: false;
+            content-height: sections.preferred-height + 12px;
+            sections := VerticalLayout {
+                alignment: start;
+                padding-top: 6px;
+                SectionTitle {
+                    text: "FOLDERS";
+                    plus-shown: sidebar.has-hover;
+                    plus-label: "Add folder…";
+                    plus => {
+                        root.add-folder();
+                    }
+                }
+                for row in root.folder-rows: SourceItem {
+                    item: row;
+                    clicked => {
+                        if (row.kind == 0) {
+                            root.toggle-year(row.id);
+                        } else {
+                            root.pick-source(1, row.id);
+                        }
+                    }
+                    menu(x, y) => {
+                        if (row.kind == 1) {
+                            root.source-menu(1, row.id, x, y);
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 10px;
+                }
+                SectionTitle {
+                    text: "GROUPS";
+                    plus-shown: sidebar.has-hover;
+                    plus-label: root.chosen-count > 1 ? "New group from " + root.chosen-count + " photos" : root.chosen-count == 1 ? "New group from 1 photo" : "New group";
+                    plus => {
+                        root.new-group();
+                    }
+                }
+                for row in root.group-rows: SourceItem {
+                    item: row;
+                    clicked => {
+                        root.pick-source(2, row.id);
+                    }
+                    menu(x, y) => {
+                        root.source-menu(2, row.id, x, y);
+                    }
+                }
+                if root.recent-rows.length > 0: Rectangle {
+                    height: 10px;
+                }
+                if root.recent-rows.length > 0: SectionTitle {
+                    text: "RECENT";
+                }
+                for row in root.recent-rows: SourceItem {
+                    item: row;
+                    clicked => {
+                        root.pick-source(3, row.id);
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Top bar: search, filter chips, sort, size, close ──
+    bar := Rectangle {
+        x: root.side;
+        y: 0;
+        width: root.width - root.side;
+        height: root.top;
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line;
+        }
+        // Narrow drawers fold the search into its icon (it opens when clicked) and drop the
+        // size slider; the sort stays unless the search is open.
+        private property <bool> roomy: self.width > 600px;
+        private property <bool> wide: self.width > 700px;
+        private property <bool> folded: !self.roomy && root.search == "" && !search-input.has-focus;
+        HorizontalLayout {
+            x: 16px;
+            width: parent.width - 32px;
+            height: parent.height;
+            spacing: 6px;
+            alignment: start;
+            search-box := Rectangle {
+                width: bar.folded ? 26px : clamp(bar.width - 470px, 110px, 220px);
+                height: 26px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: search-input.has-focus ? Theme.teal : Theme.input-border;
+                background: Theme.bg;
+                Path {
+                    x: bar.folded ? (parent.width - self.width) / 2 : 8px;
+                    width: 11px;
+                    height: 11px;
+                    viewbox-width: 16;
+                    viewbox-height: 16;
+                    commands: "M6.5 2a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9 M9.8 9.8L14 14";
+                    stroke: bar.folded && fold-touch.has-hover ? Theme.text-2 : Theme.text-4;
+                    stroke-width: 1.6px;
+                    stroke-line-cap: round;
+                }
+                if root.search == "" && !bar.folded: Text {
+                    x: 24px;
+                    text: "Search";
+                    font-size: 12px;
+                    color: Theme.text-4;
+                    vertical-alignment: center;
+                }
+                search-input := TextInput {
+                    x: 24px;
+                    width: max(0px, parent.width - 30px);
+                    text <=> root.search;
+                    font-size: 12px;
+                    color: Theme.text-field;
+                    single-line: true;
+                    vertical-alignment: center;
+                    edited => {
+                        root.view-changed();
+                    }
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Return || event.text == Key.DownArrow) {
+                            root.focus-grid();
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                // Folded, the box is all button; open, the text input takes the clicks.
+                fold-touch := TouchArea {
+                    width: bar.folded ? parent.width : 0px;
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        search-input.focus();
+                    }
+                }
+            }
+            Rectangle {
+                width: 4px;
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                text: "Any ★";
+                on: root.filter-rating == 0;
+                clicked => {
+                    root.filter-rating = 0;
+                    root.view-changed();
+                }
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                text: "★ 3+";
+                on: root.filter-rating == 3;
+                clicked => {
+                    root.filter-rating = root.filter-rating == 3 ? 0 : 3;
+                    root.view-changed();
+                }
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                text: "Picked";
+                on: root.filter-picked;
+                clicked => {
+                    root.filter-picked = !root.filter-picked;
+                    root.view-changed();
+                }
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                text: "Edited";
+                on: root.filter-edited;
+                clicked => {
+                    root.filter-edited = !root.filter-edited;
+                    root.view-changed();
+                }
+            }
+        }
+        // Right: sort, size, close.
+        HorizontalLayout {
+            x: parent.width - 12px - self.width;
+            width: self.preferred-width;
+            height: parent.height;
+            spacing: 14px;
+            alignment: end;
+            if bar.roomy || bar.folded: sort-area := Rectangle {
+                width: sort-text.preferred-width + 12px;
+                sort-text := Text {
+                    x: 0;
+                    text: "Sort: " + (root.sort == 1 ? "Name" : root.sort == 2 ? "Rating" : "Date");
+                    font-size: 12px;
+                    color: sort-touch.has-hover ? Theme.text : Theme.text-2;
+                    vertical-alignment: center;
+                }
+                Caret {
+                    x: sort-text.preferred-width + 5px;
+                    color: sort-touch.has-hover ? Theme.text : Theme.text-2;
+                }
+                sort-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        root.sort-menu-x = self.absolute-position.x - root.absolute-position.x - 10px;
+                        sort-menu.show();
+                    }
+                }
+            }
+            if bar.wide: Rectangle {
+                width: 96px;
+                // The size slider: a thin track, a 2 × 12 handle.
+                private property <length> lo: 96px;
+                private property <length> hi: 240px;
+                Rectangle {
+                    y: (parent.height - 2px) / 2;
+                    height: 2px;
+                    border-radius: 1px;
+                    background: Theme.track;
+                }
+                Rectangle {
+                    x: (root.cell-size - parent.lo) / (parent.hi - parent.lo) * (parent.width - self.width);
+                    y: (parent.height - self.height) / 2;
+                    width: 3px;
+                    height: 14px;
+                    border-radius: 1.5px;
+                    background: size-touch.has-hover || size-touch.pressed ? Theme.text : Theme.text-2;
+                }
+                size-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    function set(x: length) {
+                        root.cell-size = clamp(parent.lo + (x / parent.width) * (parent.hi - parent.lo), parent.lo, parent.hi);
+                    }
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                            self.set(self.mouse-x);
+                        } else if (e.kind == PointerEventKind.up) {
+                            root.cell-size-changed();
+                        }
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            self.set(self.mouse-x);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private property <length> sort-menu-x;
+    sort-menu := PopupWindow {
+        x: root.side + root.sort-menu-x;
+        y: root.top - 8px;
+        width: 110px;
+        height: 3 * 24px + 8px;
+        MenuPanel {
+            VerticalLayout {
+                padding: 4px;
+                for name[i] in ["Date", "Name", "Rating"]: MenuItem {
+                    text: name;
+                    ticks: true;
+                    checked: root.sort == i;
+                    clicked => {
+                        root.sort = i;
+                        root.view-changed();
+                    }
+                }
+            }
+        }
+    }
+
+    // ── The grid ──
+    // Rows of `columns` cells (the cells stretched to fill the width): the thumbnail fitted in
+    // a 4:3 box, its file name and stars under it.
+    private property <length> cell-w: (grid.width - 2 * root.pad - (root.columns - 1) * root.gap) / root.columns;
+    private property <length> box-h: root.cell-w * 0.75;
+    private property <length> row-h: root.box-h + 24px + root.gap;
+    private property <int> rows: ceil(root.photos.length / root.columns);
+
+    // The keys go to the window's own handler (app.slint) while the drawer is open: back to it
+    // from the search box.
+    callback focus-keys();
+    function focus-grid() {
+        root.focus-keys();
+    }
+
+    grid := Flickable {
+        x: root.side;
+        y: root.top;
+        width: root.width - root.side;
+        height: root.height - root.top - root.foot;
+        interactive: false;
+        content-height: root.rows * root.row-h + 2 * root.pad;
+        private property <int> first-row: max(0, floor((-self.content-y - root.pad) / root.row-h));
+        private property <int> shown-rows: ceil(self.height / root.row-h) + 2;
+        private property <int> first: self.first-row * root.columns;
+        private property <int> count: max(0, min(root.photos.length - self.first, self.shown-rows * root.columns));
+        // A click on the empty grid clears the selection.
+        TouchArea {
+            width: grid.width;
+            height: max(grid.height, grid.content-height);
+            clicked => {
+                root.choose(-1, 0);
+            }
+        }
+        for i in grid.count: Rectangle {
+            private property <int> index: grid.first + i;
+            private property <PhotoData> data: root.photos[self.index];
+            x: root.pad + mod(self.index, root.columns) * (root.cell-w + root.gap);
+            y: root.pad + floor(self.index / root.columns) * root.row-h;
+            width: root.cell-w;
+            height: root.row-h - root.gap;
+            opacity: data.flag < 0 ? 0.4 : 1;
+            cell-thumb := Thumb {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: root.box-h;
+                source: data.thumb;
+                ring: data.chosen;
+                soft-ring: false;
+            }
+            // Edited: a teal dot in the photo's top-right corner.
+            if data.edited: Rectangle {
+                x: cell-thumb.ix + cell-thumb.iw - 13px;
+                y: cell-thumb.iy + 6px;
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: Theme.teal;
+                border-width: 1px;
+                border-color: #00000059;
+            }
+            // Rejected: a small red ✕ at its top-left.
+            if data.flag < 0: Path {
+                x: cell-thumb.ix + 6px;
+                y: cell-thumb.iy + 6px;
+                width: 8px;
+                height: 8px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                commands: "M2 2L14 14 M14 2L2 14";
+                stroke: #E5483B;
+                stroke-width: 2.4px;
+                stroke-line-cap: round;
+            }
+            // Picked: a small white flag at its top-left.
+            if data.flag > 0: Path {
+                x: cell-thumb.ix + 6px;
+                y: cell-thumb.iy + 5px;
+                width: 9px;
+                height: 9px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                commands: "M3 15V2h9l-2 3.5l2 3.5H3";
+                fill: Theme.teal-icon;
+                stroke: #00000066;
+                stroke-width: 1px;
+            }
+            if data.selected: Rectangle {
+                x: cell-thumb.ix + 5px;
+                y: cell-thumb.iy + cell-thumb.ih - self.height - 5px;
+                width: open-text.preferred-width + 10px;
+                height: 16px;
+                border-radius: 3px;
+                background: #1D2021CC;
+                open-text := Text {
+                    text: "open";
+                    font-size: 10px;
+                    color: Theme.teal-light;
+                }
+            }
+            Text {
+                x: 0;
+                y: root.box-h + 5px;
+                width: parent.width - cell-stars.width - 8px;
+                text: data.name;
+                font-size: 10.5px;
+                font-family: "IBM Plex Mono";
+                color: data.chosen ? Theme.text : Theme.text-2;
+                overflow: elide;
+            }
+            cell-stars := Stars {
+                x: parent.width - self.width;
+                y: root.box-h + 9px;
+                rating: data.rating;
+                size: 8px;
+            }
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                        root.focus-grid();
+                        root.choose(data.id, e.modifiers.control ? 1 : e.modifiers.shift ? 2 : 0);
+                    } else if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                        root.photo-menu(data.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+                double-clicked => {
+                    root.open-photo(data.id);
+                }
+            }
+        }
+    }
+    // A thin scroll bar while the grid is taller than the drawer.
+    if grid.content-height > grid.height: Rectangle {
+        x: root.width - 6px;
+        y: grid.y + 4px + (-grid.content-y / grid.content-height) * (grid.height - 8px);
+        width: 3px;
+        height: max(24px, grid.height / grid.content-height * (grid.height - 8px));
+        border-radius: 1.5px;
+        background: #FFFFFF26;
+    }
+    changed focus-index => {
+        if (root.focus-index >= 0) {
+            let top = root.pad + floor(root.focus-index / root.columns) * root.row-h;
+            if (top + grid.content-y < 0) {
+                grid.content-y = -top + root.pad / 2;
+            } else if (top + root.row-h + grid.content-y > grid.height) {
+                grid.content-y = min(0px, grid.height - top - root.row-h);
+            }
+        }
+    }
+    if root.photos.length == 0 && root.import-state == 0: Text {
+        x: grid.x;
+        y: grid.y + 40px;
+        width: grid.width;
+        text: root.filter-rating > 0 || root.filter-picked || root.filter-edited || root.search != "" ? "No photos match the filter" : "No photos here yet: drop folders or photos anywhere to add them";
+        font-size: 12.5px;
+        color: Theme.text-4;
+        horizontal-alignment: center;
+    }
+
+    // ── Quick look ──
+    if root.quick-on: Rectangle {
+        x: grid.x;
+        y: grid.y;
+        width: grid.width;
+        height: grid.height;
+        background: #121415F2;
+        Image {
+            x: 20px;
+            y: 20px;
+            width: parent.width - 40px;
+            height: parent.height - 56px;
+            source: root.quick-image;
+            image-fit: contain;
+        }
+        Text {
+            y: parent.height - 28px;
+            text: root.quick-name + "   ·   Space to close";
+            font-size: 11px;
+            font-family: "IBM Plex Mono";
+            color: Theme.text-2;
+            horizontal-alignment: center;
+            width: parent.width;
+        }
+        TouchArea {
+            clicked => {
+                root.quick-closed();
+            }
+        }
+    }
+    callback quick-closed();
+
+    // ── Footer ──
+    foot-bar := Rectangle {
+        x: root.side;
+        y: root.height - root.foot;
+        width: root.width - root.side;
+        height: root.foot;
+        // What's left for the hint (IBM Plex Mono: 0.6 em, 6.6px a character); it's
+        // shortened rather than cut off.
+        private property <length> hint-room: self.width - 32px - counts-text.preferred-width - 10px - (root.chosen-count > 0 ? 2 * 10px + 6px + 12 * 6.6px + 12px : 0px);
+        Rectangle {
+            height: 1px;
+            y: 0;
+            background: Theme.line;
+        }
+        HorizontalLayout {
+            x: 16px;
+            width: parent.width - 32px;
+            spacing: 10px;
+            counts-text := Text {
+                text: root.counts;
+                font-size: 11px;
+                font-family: "IBM Plex Mono";
+                color: Theme.text-4;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            if root.chosen-count > 0: Text {
+                text: "·";
+                font-size: 11px;
+                color: Theme.text-4;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            if root.chosen-count > 0: add-area := Rectangle {
+                horizontal-stretch: 0;
+                width: add-text.preferred-width + 12px;
+                add-text := Text {
+                    x: 0;
+                    text: "Add to group";
+                    font-size: 11px;
+                    font-family: "IBM Plex Mono";
+                    color: add-touch.has-hover ? Theme.teal-light : Theme.teal;
+                    vertical-alignment: center;
+                }
+                Caret {
+                    x: add-text.preferred-width + 5px;
+                    color: add-touch.has-hover ? Theme.teal-light : Theme.teal;
+                }
+                add-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        root.add-to-group-menu(self.absolute-position.x, self.absolute-position.y);
+                    }
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: foot-bar.hint-room >= 56 * 6.6px ? "Tab to close · drop folders or photos anywhere to import" : foot-bar.hint-room >= 13 * 6.6px ? "Tab to close" : "";
+                font-size: 11px;
+                font-family: "IBM Plex Mono";
+                color: Theme.text-4;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    // ── Importing: the drop target over the grid ──
+    if root.import-state > 0: Rectangle {
+        x: root.side;
+        y: 0;
+        width: root.width - root.side;
+        height: root.height;
+        background: #1D2021C7;
+        // Takes the clicks.
+        TouchArea { }
+        Path {
+            x: 10px;
+            y: 10px;
+            width: parent.width - 20px;
+            height: parent.height - 20px;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            commands: root.dashed(self.width / 1px, self.height / 1px);
+            stroke: Theme.teal;
+            stroke-width: 2px;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            padding: 30px;
+            Text {
+                text: root.import-title;
+                font-size: 19px;
+                font-weight: 600;
+                color: Theme.text;
+                horizontal-alignment: center;
+            }
+            if root.import-from != "": HorizontalLayout {
+                alignment: center;
+                spacing: 5px;
+                Text {
+                    text: "From";
+                    font-size: 12.5px;
+                    color: Theme.text-2;
+                }
+                Text {
+                    text: root.import-from;
+                    font-size: 12.5px;
+                    font-family: "IBM Plex Mono";
+                    color: Theme.text;
+                    overflow: elide;
+                }
+            }
+            Rectangle {
+                height: 8px;
+            }
+            if root.import-state == 3 || root.import-note != "": Text {
+                text: root.import-note;
+                font-size: 12px;
+                color: Theme.text-2;
+                horizontal-alignment: center;
+            }
+            if root.import-state != 3: HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                ChoiceButton {
+                    text: "Keep files where they are";
+                    primary: true;
+                    clicked => {
+                        root.import-keep();
+                    }
+                }
+                ChoiceButton {
+                    text: root.import-copy;
+                    clicked => {
+                        root.import-copy-chosen();
+                    }
+                }
+            }
+            if root.import-state != 3: HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                padding-top: 8px;
+                InlineChoice {
+                    label: "Into group:";
+                    value: root.import-group;
+                    clicked(x, y) => {
+                        root.import-menu-x = x - root.absolute-position.x;
+                        root.import-menu-y = y - root.absolute-position.y + 4px;
+                        import-group-menu.show();
+                    }
+                }
+                Text {
+                    text: "·";
+                    font-size: 12px;
+                    color: Theme.text-4;
+                    vertical-alignment: center;
+                }
+                InlineChoice {
+                    label: "Apply preset:";
+                    value: root.import-preset;
+                    clicked(x, y) => {
+                        root.import-menu-x = x - root.absolute-position.x;
+                        root.import-menu-y = y - root.absolute-position.y + 4px;
+                        import-preset-menu.show();
+                    }
+                }
+            }
+            if root.import-state == 2: Text {
+                text: "Enter keeps them where they are · Esc cancels";
+                font-size: 11px;
+                font-family: "IBM Plex Mono";
+                color: Theme.text-4;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    // The dashed outline's path in a w × h box (Rust: 8 on, 6 off).
+    pure callback dashed(float, float) -> string;
+
+    private property <length> import-menu-x;
+    private property <length> import-menu-y;
+    import-group-menu := PopupWindow {
+        x: root.import-menu-x;
+        y: root.import-menu-y;
+        width: 170px;
+        height: (root.group-rows.length + 1) * 24px + 8px;
+        MenuPanel {
+            VerticalLayout {
+                padding: 4px;
+                MenuItem {
+                    text: "None";
+                    clicked => {
+                        root.import-into(-1);
+                    }
+                }
+                for g in root.group-rows: MenuItem {
+                    text: g.name;
+                    clicked => {
+                        root.import-into(g.id);
+                    }
+                }
+            }
+        }
+    }
+    import-preset-menu := PopupWindow {
+        x: root.import-menu-x;
+        y: root.import-menu-y;
+        width: 170px;
+        height: root.preset-names.length * 24px + 8px;
+        MenuPanel {
+            VerticalLayout {
+                padding: 4px;
+                for name[i] in root.preset-names: MenuItem {
+                    text: name;
+                    clicked => {
+                        root.import-preset-chosen(i);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,27 @@
+{
+  "id": "neutral-fine-160",
+  "label": "Neutral fine 160",
+  "short": "Neutral 160",
+  "about": "A colour negative with true-to-life colour: neutral balance, moderate contrast, very fine grain.",
+  "paper": "colour-glossy",
+  "sensitivity": [
+    [0.88, 0.10, 0.02],
+    [0.06, 0.88, 0.06],
+    [0.02, 0.08, 0.90]
+  ],
+  "layers": [
+    { "base": 0.20, "gamma": 0.62, "toe": 3.8, "toe_softness": 0.20, "range": 2.8, "shoulder": 2.5 },
+    { "base": 0.58, "gamma": 0.62, "toe": 3.8, "toe_softness": 0.20, "range": 2.8, "shoulder": 2.5 },
+    { "base": 0.85, "gamma": 0.62, "toe": 3.8, "toe_softness": 0.20, "range": 2.8, "shoulder": 2.5 }
+  ],
+  "interlayer": [
+    [1.12, -0.06, -0.06],
+    [-0.06, 1.12, -0.06],
+    [-0.06, -0.06, 1.12]
+  ],
+  "print_bias": [0.0, 0.0, 0.0],
+  "push": { "gamma": 0.10, "pull_gamma": 0.08, "speed": 0.25, "fog": 0.03 },
+  "halation": { "tint": [1.0, 0.25, 0.05], "strength": 0.012, "radius_mm": 0.12, "threshold": 2.0 },
+  "grain": { "size_um": 8.0, "rms": 3.5, "colour": 0.25, "layer_size": [1.0, 1.0, 1.2] },
+  "edge": { "strength": 0.25, "radius_mm": 0.025 }
+}

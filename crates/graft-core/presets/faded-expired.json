@@ -1,0 +1,40 @@
+{
+  "format": 2,
+  "id": "faded-expired",
+  "name": "Faded Expired",
+  "group": "film",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "film",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "stock": "warm-portrait-400",
+        "grain_amount": 45.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "grade",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "lift": 0.04
+      }
+    },
+    {
+      "id": 3,
+      "type": "colour_correct",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "master_saturation": 0.85
+      }
+    }
+  ]
+}

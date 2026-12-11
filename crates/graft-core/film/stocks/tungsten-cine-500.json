@@ -1,0 +1,27 @@
+{
+  "id": "tungsten-cine-500",
+  "label": "Tungsten cine 500",
+  "short": "Cine 500T",
+  "about": "A motion-picture negative balanced for tungsten light: cool in daylight, soft and very wide, with a strong red glow around lights.",
+  "paper": "colour-glossy",
+  "sensitivity": [
+    [0.85, 0.13, 0.02],
+    [0.07, 0.85, 0.08],
+    [0.02, 0.11, 0.87]
+  ],
+  "layers": [
+    { "base": 0.24, "gamma": 0.55, "toe": 4.2, "toe_softness": 0.25, "range": 2.6, "shoulder": 2.0 },
+    { "base": 0.66, "gamma": 0.55, "toe": 4.2, "toe_softness": 0.25, "range": 2.6, "shoulder": 2.0 },
+    { "base": 0.95, "gamma": 0.57, "toe": 4.2, "toe_softness": 0.25, "range": 2.6, "shoulder": 2.0 }
+  ],
+  "interlayer": [
+    [1.09, -0.045, -0.045],
+    [-0.045, 1.09, -0.045],
+    [-0.045, -0.045, 1.09]
+  ],
+  "print_bias": [0.008, 0.0, -0.012],
+  "push": { "gamma": 0.10, "pull_gamma": 0.08, "speed": 0.3, "fog": 0.04 },
+  "halation": { "tint": [1.0, 0.18, 0.04], "strength": 0.12, "radius_mm": 0.25, "threshold": 1.5 },
+  "grain": { "size_um": 14.0, "rms": 6.0, "colour": 0.3, "layer_size": [1.0, 1.0, 1.25] },
+  "edge": { "strength": 0.2, "radius_mm": 0.03 }
+}

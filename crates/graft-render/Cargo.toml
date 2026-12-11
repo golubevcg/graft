@@ -1,0 +1,27 @@
+[package]
+name = "graft-render"
+description = "Graft render engine: wgpu device, node kernels (WGSL), display transform."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+graft-core.workspace = true
+graft-lens.workspace = true
+graft-raw.workspace = true
+half.workspace = true
+moxcms.workspace = true
+wgpu.workspace = true
+bytemuck.workspace = true
+image.workspace = true
+pollster.workspace = true
+ab_glyph.workspace = true
+fontdb.workspace = true
+
+[dev-dependencies]
+graft-core.workspace = true
+graft-library.workspace = true
+graft-lens.workspace = true
+image = { workspace = true, features = ["png"] }

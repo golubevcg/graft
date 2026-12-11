@@ -1,0 +1,25 @@
+{
+  "format": 2,
+  "id": "instant",
+  "name": "Instant",
+  "group": "frames",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "preset": "custom",
+        "top": 4.0,
+        "right": 4.0,
+        "bottom": 14.0,
+        "left": 4.0,
+        "link": false,
+        "colour": "warm"
+      }
+    }
+  ]
+}

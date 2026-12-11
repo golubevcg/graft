@@ -1,0 +1,49 @@
+{
+  "format": 2,
+  "id": "high-contrast-bw",
+  "name": "High Contrast B&W",
+  "group": "bw",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "colour_correct",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "master_saturation": 0.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "exposure",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "blacks": -10.0
+      }
+    },
+    {
+      "id": 3,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "contrast": 35.0
+      }
+    },
+    {
+      "id": 4,
+      "type": "vignette",
+      "version": 1,
+      "enabled": true,
+      "input": 3,
+      "params": {
+        "amount": -15.0
+      }
+    }
+  ]
+}

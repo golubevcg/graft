@@ -1,0 +1,32 @@
+{
+  "format": 2,
+  "id": "teal-and-orange",
+  "name": "Teal & Orange",
+  "group": "cinematic",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "colour_grading",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "shadows_hue": 190.0,
+        "shadows_sat": 60.0,
+        "highlights_hue": 35.0,
+        "highlights_sat": 45.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "contrast": 10.0
+      }
+    }
+  ]
+}

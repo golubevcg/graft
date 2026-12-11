@@ -1,0 +1,179 @@
+// What the main window and the photo views (photos.slint) share: the colours, and the pieces
+// of a popup menu.
+
+export global Theme {
+    // Flat greys, a hint of green in them (docs/UI_SPEC.md, "Colours"); no gradients.
+    out property <color> bg: #1D2021;
+    out property <color> surface: #282C2D;
+    out property <color> line: #353A3C;
+    out property <color> node-border: #4A5153;
+    out property <color> cell-line: #4A5153;
+    // Inputs (dropdowns, text fields, checkboxes, tool buttons); the number fields beside the
+    // sliders, quieter (there's one on every row).
+    out property <color> input-border: #3F4546;
+    out property <color> field-border: #383E3F;
+    out property <color> text: #DDE2E3;
+    out property <color> text-field: #DDE2E3;
+    out property <color> text-2: #9AA1A4;
+    out property <color> text-3: #9AA1A4;
+    out property <color> text-4: #7D8588;
+    // The main chain's wires (1 px, in the gaps between cards); mask wires are dashed, muted
+    // orange.
+    out property <color> wire: #6C7779;
+    out property <color> mask-wire: #B07D50;
+    out property <color> socket: #8C9396;
+    // Sockets (contact strips): image, mask.
+    out property <color> socket-image: #D5DADB;
+    out property <color> socket-mask: #EBA45C;
+    // Node rows: flat, no border, a soft fill (fainter on a quiet row; `node-fill-solid` and
+    // `node-fill-quiet-solid` the same over the canvas, opaque: on the workspace's paper, whose
+    // grain stays off the nodes), an open row's settings under its header, a mask node's
+    // divider, the summary line (and turned off).
+    out property <color> node-fill: #282C2D99;
+    out property <color> node-fill-quiet: #282C2D40;
+    out property <color> node-fill-solid: #242728;
+    out property <color> node-fill-quiet-solid: #202324;
+    out property <color> params-fill: #24282A;
+    out property <color> mask-divider: #B07D50;
+    // A selected mask node: its fill, outline and icon (its divider and slider fills are
+    // `mask-divider`). A mask's badge on a node's top border; the soft outline round every node
+    // using the mask whose badge is hovered.
+    out property <color> mask-fill: #3A2F27;
+    out property <color> mask-border: #D9914A;
+    out property <color> mask-icon: #F6DEC4;
+    out property <color> badge-fill: #2E2823;
+    out property <color> mask-glow: #D9914A73;
+    out property <color> summary: #9AA1A4;
+    out property <color> summary-off: #6B7376;
+    // The Preset card (the graph's source): solid, darker than a node.
+    out property <color> source-fill: #232627;
+    out property <color> track: #4A5153;
+    // The settings: a slider's track, its neutral tick, a section title's hairline.
+    out property <color> slider-track: #3F4546;
+    out property <color> neutral-tick: #6C7779;
+    out property <color> hairline: #30363A;
+    out property <color> amber: #E3AE4F;
+    out property <color> amber-bg: #4A3B1F;
+    // The accent; strong (filled buttons, the active eye), light (accent text); a selected
+    // node: one flat fill, its outline, its icon, the dividers inside it.
+    out property <color> teal: #3FA892;
+    out property <color> teal-strong: #1F6E5F;
+    out property <color> teal-light: #8FDCCB;
+    out property <color> teal-head: #2A5249;
+    out property <color> teal-border: #5CC5AE;
+    out property <color> teal-icon: #E8FFF8;
+    out property <color> teal-cell: #3E7A6C;
+    // The accent, faint: a selecting rectangle, the drop target.
+    out property <color> teal-wash: #3FA89214;
+    // Over the photo (crop, guides, mask drawing): neutral, light on a dark edge.
+    out property <color> overlay: #FFFFFFCC;
+    out property <color> overlay-edge: #000000A0;
+    // The histogram behind the Tone Curve.
+    out property <color> histogram: #FFFFFF14;
+    // Node area scale: `rest` at rest (F), changed by zooming the node canvas (Ctrl and the
+    // wheel). 0.9: names and summaries readable, settings easy to work on.
+    out property <float> rest: 0.9;
+    in-out property <float> k: 0.9;
+}
+
+// A text item in a small popup menu.
+export component MenuItem inherits Rectangle {
+    in property <string> text;
+    // Shown right-aligned, e.g. "Ctrl+E".
+    in property <string> shortcut;
+    // A tick column (menus with toggles), and whether this item is ticked.
+    in property <bool> ticks;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 24px;
+    border-radius: 3px;
+    background: root.enabled && touch.has-hover ? Theme.line : transparent;
+    if root.checked: Path {
+        x: 8px;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M3 8.5l3.2 3.2L13 5";
+        stroke: Theme.teal;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+    }
+    Text {
+        x: root.ticks ? 24px : 8px;
+        text: root.text;
+        font-size: 12px;
+        color: root.enabled ? Theme.text-field : Theme.text-4;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    Text {
+        x: parent.width - self.width - 8px;
+        text: root.shortcut;
+        font-size: 11px;
+        color: Theme.text-4;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A menu item opening a submenu beside it (▸ at its right), lit while its submenu is open.
+export component SubmenuItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover;
+    height: 24px;
+    border-radius: 3px;
+    background: root.enabled && (root.open || touch.has-hover) ? Theme.line : transparent;
+    Text {
+        x: 8px;
+        text: root.text;
+        font-size: 12px;
+        color: root.enabled ? Theme.text-field : Theme.text-4;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    Path {
+        x: parent.width - self.width - 8px;
+        width: 8px;
+        height: 8px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M5 2l6 6l-6 6";
+        stroke: root.enabled ? Theme.text-2 : Theme.text-4;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+    }
+}
+
+// A menu's panel: `surface`, 1 px `node-border`, radius 6, soft shadow.
+export component MenuPanel inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.node-border;
+    border-radius: 6px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-blur: 6px;
+    drop-shadow-color: #00000059;
+}
+
+export component MenuSeparator inherits Rectangle {
+    height: 9px;
+    Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.line;
+    }
+}

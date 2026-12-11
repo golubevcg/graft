@@ -1,0 +1,53 @@
+{
+  "format": 2,
+  "id": "neon-night",
+  "name": "Neon Night",
+  "group": "cinematic",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "colour_mixer",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "sat_blue": 15.0,
+        "sat_purple": 15.0,
+        "sat_magenta": 15.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "highlights": -20.0
+      }
+    },
+    {
+      "id": 3,
+      "type": "film",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "stock": "tungsten-cine-500",
+        "grain": false,
+        "halation_amount": 25.0
+      }
+    },
+    {
+      "id": 4,
+      "type": "grade",
+      "version": 1,
+      "enabled": true,
+      "input": 3,
+      "params": {
+        "blackpoint": 0.012
+      }
+    }
+  ]
+}

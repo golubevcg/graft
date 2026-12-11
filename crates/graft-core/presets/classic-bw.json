@@ -1,0 +1,29 @@
+{
+  "format": 2,
+  "id": "classic-bw",
+  "name": "Classic B&W",
+  "group": "bw",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "colour_correct",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "master_saturation": 0.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "contrast": 10.0
+      }
+    }
+  ]
+}

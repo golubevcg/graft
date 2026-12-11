@@ -1,0 +1,51 @@
+{
+  "format": 2,
+  "id": "warm-night",
+  "name": "Warm Night",
+  "group": "cinematic",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "white_balance",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "temperature": 11.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "grade",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "gamma": 0.94,
+        "lift": 0.005
+      }
+    },
+    {
+      "id": 3,
+      "type": "film",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "stock": "tungsten-cine-500",
+        "grain_amount": 25.0
+      }
+    },
+    {
+      "id": 4,
+      "type": "vignette",
+      "version": 1,
+      "enabled": true,
+      "input": 3,
+      "params": {
+        "amount": -15.0
+      }
+    }
+  ]
+}

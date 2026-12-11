@@ -1,0 +1,35 @@
+# Checks every change: formatting, lints and tests. GitHub's machines have no graphics card, so
+# the tests that render skip themselves here (docs/ARCHITECTURE.md, Stability): run
+# `cargo test --workspace` on a PC with one before changing how anything looks.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # One version, so a new Rust's new lints don't turn old code red. Raise it now and then.
+  RUST: "1.100"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: |
+          rustup toolchain install $env:RUST --profile minimal --component rustfmt,clippy
+          rustup default $env:RUST
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked

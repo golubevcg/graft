@@ -1,0 +1,51 @@
+{
+  "format": 2,
+  "id": "bright-and-airy",
+  "name": "Bright & Airy",
+  "group": "natural",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "exposure",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "ev": 0.3,
+        "blacks": 6.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "highlights": -25.0,
+        "shadows": 20.0
+      }
+    },
+    {
+      "id": 3,
+      "type": "colour_correct",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "master_saturation": 0.92
+      }
+    },
+    {
+      "id": 4,
+      "type": "grade",
+      "version": 1,
+      "enabled": true,
+      "input": 3,
+      "params": {
+        "lift": 0.01
+      }
+    }
+  ]
+}

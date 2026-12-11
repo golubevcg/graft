@@ -1,0 +1,47 @@
+{
+  "format": 2,
+  "id": "hard-light",
+  "name": "Hard light",
+  "group": "frames",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "contrast": 45.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "burn",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "amount": 60.0
+      }
+    },
+    {
+      "id": 3,
+      "type": "grain",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "amount": 35.0
+      }
+    },
+    {
+      "id": 4,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": 3,
+      "params": {}
+    }
+  ]
+}

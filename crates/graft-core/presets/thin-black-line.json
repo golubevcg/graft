@@ -1,0 +1,41 @@
+{
+  "format": 2,
+  "id": "thin-black-line",
+  "name": "Thin Black Line",
+  "group": "frames",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "preset": "even",
+        "top": 0.4,
+        "right": 0.4,
+        "bottom": 0.4,
+        "left": 0.4,
+        "link": true,
+        "colour": "black"
+      }
+    },
+    {
+      "id": 2,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "preset": "even",
+        "top": 4.0,
+        "right": 4.0,
+        "bottom": 4.0,
+        "left": 4.0,
+        "link": true,
+        "colour": "white"
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+[package]
+name = "graft-export"
+description = "Graft export: rendered linear image -> JPEG/PNG/TIFF file in a chosen colour space, with the original's metadata."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+graft-raw.workspace = true
+graft-render.workspace = true
+half.workspace = true
+image.workspace = true
+kamadak-exif.workspace = true
+moxcms.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+graft-core.workspace = true

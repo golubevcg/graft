@@ -1,0 +1,66 @@
+{
+  "format": 2,
+  "id": "street-mono",
+  "name": "Street mono",
+  "group": "bw",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "black_white",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {}
+    },
+    {
+      "id": 2,
+      "type": "exposure",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "ev": -0.1
+      }
+    },
+    {
+      "id": 3,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "contrast": 18.0,
+        "shadows": -10.0
+      }
+    },
+    {
+      "id": 4,
+      "type": "burn",
+      "version": 1,
+      "enabled": true,
+      "input": 3,
+      "params": {
+        "amount": 35.0
+      }
+    },
+    {
+      "id": 5,
+      "type": "grain",
+      "version": 1,
+      "enabled": true,
+      "input": 4,
+      "params": {
+        "amount": 22.0
+      }
+    },
+    {
+      "id": 6,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": 5,
+      "params": {}
+    }
+  ]
+}

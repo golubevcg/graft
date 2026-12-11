@@ -1,0 +1,18 @@
+{
+  "id": "mono-400",
+  "label": "Mono 400",
+  "short": "Mono 400",
+  "about": "A classic black-and-white negative: panchromatic, forgiving, with visible, gritty grain.",
+  "paper": "fibre-neutral",
+  "sensitivity": [
+    [0.34, 0.55, 0.11]
+  ],
+  "layers": [
+    { "base": 0.28, "gamma": 0.66, "toe": 3.6, "toe_softness": 0.20, "range": 2.4, "shoulder": 2.5 }
+  ],
+  "print_bias": [0.0, 0.0, 0.0],
+  "push": { "gamma": 0.12, "pull_gamma": 0.10, "speed": 0.35, "fog": 0.04 },
+  "halation": { "tint": [1.0, 1.0, 1.0], "strength": 0.01, "radius_mm": 0.1, "threshold": 2.0 },
+  "grain": { "size_um": 16.0, "rms": 8.0, "colour": 0.0, "layer_size": [1.0, 1.0, 1.0] },
+  "edge": { "strength": 0.4, "radius_mm": 0.03 }
+}

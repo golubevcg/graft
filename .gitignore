@@ -1,0 +1,14 @@
+/target
+*.pdb
+# Edits made to the reference photos while testing the app.
+reference/photos/*.graft
+reference/photos/*.graft.*
+
+# Camera RAW test samples (CC0, ~200 MB): fetched by tools/fetch-raw-samples.py.
+reference/raw/*
+!reference/raw/samples.tsv
+!reference/raw/README.md
+
+# The built guide (guide/book.toml).
+/guide/book
+/guide/src/third-party-licences.html

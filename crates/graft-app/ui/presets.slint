@@ -1,0 +1,972 @@
+// The presets' picker (docs/PRODUCT.md, "Presets"; docs/UI_SPEC.md, "Preset picker"): one grouped
+// list with a search, opened in the node column under what opened it: the Preset card (presets
+// for the whole edit), a Preset node's Preset box, or Add node › Preset…. Hovering a row
+// previews it on the photo (Rust, after a short pause); a click applies it. And the two boxes
+// the top bar's picker leads to: applying over an edit, and saving the edit as a preset.
+
+import { Theme, MenuItem, SubmenuItem, MenuPanel, MenuSeparator } from "common.slint";
+
+// One row of the list: kind 0 a group's title (its presets found, folded or not; `group`: its
+// name as the user gave it), 1 a preset (starred, built in, the one in use, the one new photos
+// start from; its thumbnail once rendered).
+export struct PickerRow {
+    kind: int,
+    id: string,
+    group: string,
+    name: string,
+    count: int,
+    collapsed: bool,
+    starred: bool,
+    builtin: bool,
+    current: bool,
+    for-new: bool,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export struct PickerGroup {
+    id: string,
+    name: string,
+}
+
+// A node of the edit being saved: whether it goes into the preset.
+export struct SaveNode {
+    id: int,
+    name: string,
+    icon: string,
+    checked: bool,
+}
+
+// The star: filled gold when starred.
+component Star inherits Path {
+    in property <bool> on;
+    in property <bool> hot;
+    width: 12px;
+    height: 12px;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    commands: "M8 1.6l1.95 4.1l4.45 0.55l-3.3 3.05l0.85 4.4L8 11.55l-3.95 2.15l0.85-4.4L1.6 6.25l4.45-0.55z";
+    fill: root.on ? #E3B341 : transparent;
+    stroke: root.on ? #E3B341 : root.hot ? Theme.text-2 : Theme.text-4;
+    stroke-width: 1.2px;
+    stroke-line-join: round;
+}
+
+// A button in the boxes: teal (the main one), outlined, or quiet text.
+export component PanelButton inherits Rectangle {
+    in property <string> text;
+    in property <int> style; // 0 teal, 1 outlined, 2 text
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 26px;
+    width: label.preferred-width + 24px;
+    border-radius: 4px;
+    border-width: root.style == 1 ? 1px : 0px;
+    border-color: touch.has-hover ? Theme.text-4 : Theme.input-border;
+    background: root.style == 0 ? (touch.has-hover && root.enabled ? Theme.teal : Theme.teal-strong) : root.style == 1 && touch.has-hover ? Theme.line : transparent;
+    opacity: root.enabled ? 1 : 0.45;
+    label := Text {
+        text: root.text;
+        font-size: 12px;
+        color: root.style == 0 ? Theme.teal-icon : root.style == 2 && !touch.has-hover ? Theme.text-3 : Theme.text-field;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A text field: dark, outlined (teal while typing in it).
+component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> search;
+    in property <bool> grab-focus;
+    callback edited(string);
+    callback accepted();
+    callback escape();
+    public function focus-it() {
+        input.focus();
+        input.select-all();
+    }
+    height: 26px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.teal-border : Theme.input-border;
+    background: Theme.bg;
+    if root.search: Path {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9 M10.3 10.3l3.4 3.4";
+        stroke: Theme.text-4;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+    }
+    if input.text == "": Text {
+        x: input.x;
+        height: parent.height;
+        text: root.placeholder;
+        font-size: 12px;
+        color: Theme.text-4;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: root.search ? 24px : 8px;
+        width: parent.width - self.x - 8px;
+        height: parent.height;
+        text <=> root.text;
+        single-line: true;
+        font-size: 12px;
+        color: Theme.text-field;
+        vertical-alignment: center;
+        init => {
+            if (root.grab-focus) {
+                self.focus();
+                self.select-all();
+            }
+        }
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted();
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// The panel the picker and its boxes sit on.
+component Panel inherits Rectangle {
+    background: #232829;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 6px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #00000080;
+}
+
+// A link in the picker's footer.
+component FooterLink inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent;
+    callback clicked();
+    width: label.preferred-width;
+    label := Text {
+        text: root.text;
+        font-size: 12px;
+        color: touch.has-hover ? Theme.text : root.accent ? Theme.teal-light : Theme.text-2;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component PresetPicker inherits Rectangle {
+    // "Presets — whole edit", "Choose preset", "Add a Preset node".
+    in property <string> title;
+    in property <[PickerRow]> rows;
+    in property <[PickerGroup]> groups;
+    // The top bar's footer: saving ("+ Save as preset…", or "+ Save as new…" for a changed
+    // built-in), and updating the user's preset the edit came from (its name; empty: none).
+    // A Preset node's: editing its preset in the top bar (its name; empty: none).
+    in property <bool> whole;
+    in property <string> save-label;
+    in property <string> update-name;
+    in property <string> edit-name;
+    in-out property <string> search;
+    // The pointer onto a preset's row and off it (its id): previews start and stop in Rust.
+    callback hover(string);
+    callback unhover(string);
+    callback choose(string);
+    callback toggle-group(string);
+    callback star(string, bool);
+    // The part of the list in view (its top, its height): whose thumbnails to render.
+    callback scrolled(length, length);
+    callback search-edited(string);
+    // A row's menu: "apply", "node", "star", "unstar", "new-photos", "move:<group>",
+    // "duplicate", "delete", "file"; with the preset's id.
+    callback row-action(string, string);
+    // A name typed in the picker's small box: "rename" (a preset), "new-group",
+    // "rename-group"; the id; the name.
+    callback prompt-done(string, string, string);
+    // A group title's menu: "up", "down"; the group's id.
+    callback group-action(string, string);
+    callback save();
+    callback update();
+    callback edit-top();
+    callback close();
+
+    private property <length> head-h: 46px;
+    private property <length> foot-h: 34px;
+    // The row whose menu is open, and its details; the group whose menu is open.
+    private property <string> menu-id;
+    private property <string> menu-name;
+    private property <bool> menu-builtin;
+    private property <bool> menu-starred;
+    private property <bool> menu-for-new;
+    private property <int> menu-sub;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    private property <string> group-id;
+    private property <string> group-name;
+    private property <bool> group-real;
+    // The small box for a name: what it is for (empty: closed), its title, and the id.
+    private property <string> prompt-for;
+    private property <string> prompt-title;
+    private property <string> prompt-id;
+    private property <string> prompt-text;
+
+    Panel {
+        width: root.width;
+        height: root.height;
+    }
+    // The panel swallows clicks (they would close it).
+    TouchArea { }
+
+    // Its title, and the search across every group.
+    Text {
+        x: 14px;
+        y: 0;
+        width: root.width - search.width - 34px;
+        height: root.head-h;
+        text: root.title;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.text;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    search := Field {
+        x: root.width - self.width - 12px;
+        y: (root.head-h - self.height) / 2;
+        width: min(190px, root.width * 0.5);
+        search: true;
+        placeholder: "Search";
+        grab-focus: true;
+        text <=> root.search;
+        edited(t) => {
+            root.search-edited(t);
+        }
+        escape => {
+            root.close();
+        }
+    }
+
+    list := Flickable {
+        x: 1px;
+        y: root.head-h;
+        width: root.width - 2px;
+        height: root.height - root.head-h - root.foot-h;
+        content-width: self.width;
+        content-height: rows-layout.preferred-height + 6px;
+        changed content-y => {
+            root.scrolled(-self.content-y, self.height);
+        }
+        changed height => {
+            root.scrolled(-self.content-y, self.height);
+        }
+        init => {
+            root.scrolled(-self.content-y, self.height);
+        }
+        rows-layout := VerticalLayout {
+            width: list.width;
+            alignment: start;
+            for row in root.rows: Rectangle {
+                height: row.kind == 0 ? 26px : 40px;
+                // A group's title: fold or open it; its menu on a right-click.
+                if row.kind == 0: Rectangle {
+                    group-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                root.group-id = row.id;
+                                root.group-name = row.group;
+                                root.group-real = row.id != "favourites";
+                                root.menu-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x;
+                                root.menu-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y;
+                                group-menu.show();
+                            }
+                        }
+                        clicked => {
+                            root.toggle-group(row.id);
+                        }
+                    }
+                    Path {
+                        x: 12px;
+                        y: (parent.height - self.height) / 2 + 1px;
+                        width: 9px;
+                        height: 9px;
+                        viewbox-width: 16;
+                        viewbox-height: 16;
+                        commands: row.collapsed ? "M6 3l5 5l-5 5" : "M3 6l5 5l5-5";
+                        stroke: group-touch.has-hover ? Theme.text : Theme.text-4;
+                        stroke-width: 1.8px;
+                        stroke-line-cap: round;
+                        stroke-line-join: round;
+                    }
+                    if row.id == "favourites": Star {
+                        x: 27px;
+                        y: (parent.height - self.height) / 2 + 1px;
+                        width: 10px;
+                        height: 10px;
+                        on: true;
+                    }
+                    Text {
+                        x: row.id == "favourites" ? 41px : 27px;
+                        y: 1px;
+                        height: parent.height;
+                        text: row.name;
+                        font-size: 11px;
+                        letter-spacing: 0.9px;
+                        color: #B4BCBE;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        x: parent.width - self.width - 16px;
+                        y: 1px;
+                        height: parent.height;
+                        text: row.count;
+                        font-size: 11px;
+                        color: Theme.text-4;
+                        vertical-alignment: center;
+                    }
+                }
+                // A preset: its thumbnail (soft until rendered), its name, its star.
+                if row.kind == 1: Rectangle {
+                    x: 6px;
+                    width: parent.width - 12px;
+                    border-radius: 4px;
+                    background: row-touch.has-hover || star-touch.has-hover || row.current ? #2E3436 : transparent;
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                root.hover(row.id);
+                            } else {
+                                root.unhover(row.id);
+                            }
+                        }
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                root.menu-id = row.id;
+                                root.menu-name = row.name;
+                                root.menu-builtin = row.builtin;
+                                root.menu-starred = row.starred;
+                                root.menu-for-new = row.for-new;
+                                root.menu-sub = 0;
+                                root.menu-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x;
+                                root.menu-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y;
+                                row-menu.show();
+                            }
+                        }
+                        clicked => {
+                            root.choose(row.id);
+                        }
+                    }
+                    Rectangle {
+                        x: 22px;
+                        y: (parent.height - self.height) / 2;
+                        width: 56px;
+                        height: 34px;
+                        border-radius: 2px;
+                        clip: true;
+                        background: #2B3133;
+                        if row.has-thumb: Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: row.thumb;
+                            image-fit: cover;
+                        }
+                    }
+                    // What new photos start from says so, quietly.
+                    for-new := Text {
+                        x: parent.width - self.width - 36px;
+                        height: parent.height;
+                        visible: row.for-new;
+                        text: "new photos";
+                        font-family: "IBM Plex Mono";
+                        font-size: 11px;
+                        color: Theme.text-4;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        x: 88px;
+                        width: (row.for-new ? for-new.x - 8px : parent.width - 34px) - self.x;
+                        height: parent.height;
+                        text: row.name;
+                        font-size: 13px;
+                        color: row-touch.has-hover || row.current ? Theme.text : #C6CCCE;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    // The star: always when starred, else on hover.
+                    star-touch := TouchArea {
+                        x: parent.width - 30px;
+                        width: 26px;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.star(row.id, !row.starred);
+                        }
+                        Star {
+                            on: row.starred;
+                            hot: star-touch.has-hover;
+                            visible: row.starred || row-touch.has-hover || star-touch.has-hover;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The footer: saving (the top bar's) or editing the preset in the top bar (a node's); how
+    // the list works.
+    Rectangle {
+        x: 1px;
+        y: root.height - root.foot-h;
+        width: root.width - 2px;
+        height: 1px;
+        background: Theme.line;
+    }
+    footer := HorizontalLayout {
+        x: 14px;
+        y: root.height - root.foot-h;
+        width: root.width - 28px;
+        height: root.foot-h;
+        spacing: 14px;
+        if root.whole && root.update-name != "": FooterLink {
+            text: "Update \u{201c}" + root.update-name + "\u{201d}";
+            accent: true;
+            clicked => {
+                root.update();
+            }
+        }
+        if root.whole: FooterLink {
+            text: root.save-label;
+            clicked => {
+                root.save();
+            }
+        }
+        if !root.whole && root.edit-name != "": FooterLink {
+            text: "Edit \u{201c}" + root.edit-name + "\u{201d} in the top bar \u{2197}";
+            clicked => {
+                root.edit-top();
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.update-name != "" ? "" : "hover · click to apply";
+            font-family: "IBM Plex Mono";
+            font-size: 11px;
+            color: Theme.text-4;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // A name to type: renaming a preset or a group, or a new group's.
+    if root.prompt-for != "": Rectangle {
+        TouchArea { }
+        background: #1D2021B0;
+        border-radius: 6px;
+        Panel {
+            x: 10px;
+            y: root.head-h;
+            width: root.width - 20px;
+            height: 66px;
+            border-color: Theme.teal-border;
+            Text {
+                x: 10px;
+                y: 8px;
+                text: root.prompt-title;
+                font-size: 11px;
+                color: Theme.text-3;
+            }
+            Field {
+                x: 10px;
+                y: 28px;
+                width: parent.width - 20px;
+                text: root.prompt-text;
+                grab-focus: true;
+                accepted => {
+                    root.prompt-done(root.prompt-for, root.prompt-id, self.text);
+                    root.prompt-for = "";
+                }
+                escape => {
+                    root.prompt-for = "";
+                }
+            }
+        }
+    }
+
+    function ask(what: string, title: string, id: string, text: string) {
+        root.prompt-for = what;
+        root.prompt-title = title;
+        root.prompt-id = id;
+        root.prompt-text = text;
+    }
+
+    // A preset's menu (a right-click on its row); its groups beside it.
+    row-menu := PopupWindow {
+        x: min(root.menu-x, root.width - 2 * 182px + 40px);
+        y: root.menu-y;
+        width: 2 * 182px;
+        height: max(row-items.preferred-height, (root.groups.length) * 24px + 8px);
+        close-policy: close-on-click-outside;
+        MenuPanel {
+            x: 0;
+            y: 0;
+            width: 180px;
+            height: row-items.preferred-height;
+            row-items := VerticalLayout {
+                padding: 4px;
+                alignment: start;
+                MenuItem {
+                    text: "Apply";
+                    clicked => {
+                        row-menu.close();
+                        root.row-action("apply", root.menu-id);
+                    }
+                }
+                MenuItem {
+                    text: "Add as Preset node";
+                    clicked => {
+                        row-menu.close();
+                        root.row-action("node", root.menu-id);
+                    }
+                }
+                MenuItem {
+                    text: root.menu-starred ? "Unstar" : "Star";
+                    clicked => {
+                        row-menu.close();
+                        root.row-action(root.menu-starred ? "unstar" : "star", root.menu-id);
+                    }
+                }
+                MenuItem {
+                    text: root.menu-for-new ? "Used for new photos" : "Use for new photos";
+                    enabled: !root.menu-for-new;
+                    clicked => {
+                        row-menu.close();
+                        root.row-action("new-photos", root.menu-id);
+                    }
+                }
+                MenuSeparator { }
+                SubmenuItem {
+                    text: "Move to group";
+                    enabled: !root.menu-builtin;
+                    open: root.menu-sub == 1;
+                    changed hovered => {
+                        if (self.hovered && self.enabled) {
+                            root.menu-sub = 1;
+                        }
+                    }
+                }
+                MenuItem {
+                    text: "Rename…";
+                    enabled: !root.menu-builtin;
+                    clicked => {
+                        row-menu.close();
+                        root.ask("rename", "Rename the preset", root.menu-id, root.menu-name);
+                    }
+                }
+                MenuItem {
+                    text: root.menu-builtin ? "Duplicate to edit" : "Duplicate";
+                    clicked => {
+                        row-menu.close();
+                        root.row-action("duplicate", root.menu-id);
+                    }
+                }
+                if !root.menu-builtin: MenuItem {
+                    text: "Delete";
+                    clicked => {
+                        row-menu.close();
+                        root.row-action("delete", root.menu-id);
+                    }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    text: "Show file";
+                    enabled: !root.menu-builtin;
+                    clicked => {
+                        row-menu.close();
+                        root.row-action("file", root.menu-id);
+                    }
+                }
+            }
+        }
+        if root.menu-sub == 1: MenuPanel {
+            x: 182px;
+            y: 4 * 24px + 9px;
+            width: 160px;
+            height: group-items.preferred-height;
+            group-items := VerticalLayout {
+                padding: 4px;
+                alignment: start;
+                for g in root.groups: MenuItem {
+                    text: g.name;
+                    clicked => {
+                        row-menu.close();
+                        root.row-action("move:" + g.id, root.menu-id);
+                    }
+                }
+            }
+        }
+    }
+
+    // A group title's menu: a new group, renaming this one, moving it.
+    group-menu := PopupWindow {
+        x: min(root.menu-x, root.width - 182px);
+        y: root.menu-y;
+        width: 180px;
+        close-policy: close-on-click-outside;
+        MenuPanel {
+            VerticalLayout {
+                padding: 4px;
+                alignment: start;
+                MenuItem {
+                    text: "New group…";
+                    clicked => {
+                        group-menu.close();
+                        root.ask("new-group", "A new group", "", "New group");
+                    }
+                }
+                if root.group-real: MenuItem {
+                    text: "Rename group…";
+                    clicked => {
+                        group-menu.close();
+                        root.ask("rename-group", "Rename the group", root.group-id, root.group-name);
+                    }
+                }
+                if root.group-real: MenuSeparator { }
+                if root.group-real: MenuItem {
+                    text: "Move up";
+                    clicked => {
+                        group-menu.close();
+                        root.group-action("up", root.group-id);
+                    }
+                }
+                if root.group-real: MenuItem {
+                    text: "Move down";
+                    clicked => {
+                        group-menu.close();
+                        root.group-action("down", root.group-id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The top bar's preset chosen over an edit: replace the edit, or add the preset to it as a
+// Preset node (the photo previews the preset meanwhile).
+export component PresetConfirm inherits Rectangle {
+    in property <string> name;
+    callback replace();
+    callback add-node();
+    callback cancel();
+    height: 112px;
+    Panel {
+        width: root.width;
+        height: root.height;
+    }
+    TouchArea { }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        Text {
+            text: "Apply \u{201c}" + root.name + "\u{201d}";
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Text {
+            text: "This photo has edits. Replace them, or keep them and add the preset as one node.";
+            font-size: 12px;
+            color: Theme.text-3;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            height: 4px;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            PanelButton {
+                text: "Replace edit";
+                style: 0;
+                clicked => {
+                    root.replace();
+                }
+            }
+            PanelButton {
+                text: "Add as Preset node";
+                style: 1;
+                clicked => {
+                    root.add-node();
+                }
+            }
+            PanelButton {
+                text: "Cancel";
+                style: 2;
+                clicked => {
+                    root.cancel();
+                }
+            }
+        }
+    }
+}
+
+// A checkbox.
+component Check inherits Rectangle {
+    in property <bool> on;
+    width: 13px;
+    height: 13px;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: root.on ? Theme.teal-border : Theme.text-4;
+    background: root.on ? Theme.teal-strong : transparent;
+    if root.on: Path {
+        width: 9px;
+        height: 9px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M3 8.5l3.2 3.2L13 5";
+        stroke: Theme.teal-icon;
+        stroke-width: 2.2px;
+        stroke-line-cap: round;
+    }
+}
+
+// Saving the edit as a preset: its name, its group (or a new one), and which nodes go in.
+export component PresetSave inherits Rectangle {
+    in property <string> title: "Save as preset";
+    in property <string> start-name;
+    in property <[PickerGroup]> groups;
+    in property <int> start-group;
+    in property <[SaveNode]> nodes;
+    callback toggle(int);
+    // The name, the group (its index; past the last: a new one, named), the new group's name.
+    callback save(string, int, string);
+    callback cancel();
+
+    private property <string> name: root.start-name;
+    private property <int> group: root.start-group;
+    private property <string> new-group: "New group";
+    private property <bool> new: root.group >= root.groups.length;
+    private property <length> list-h: min(root.nodes.length * 24px, 240px);
+    height: 14px + 18px + 30px + 10px + 18px + 30px + (root.new ? 34px : 0px) + 10px + 18px + root.list-h + 14px + 26px + 14px;
+
+    Panel {
+        width: root.width;
+        height: root.height;
+    }
+    TouchArea { }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 0px;
+        Text {
+            height: 18px;
+            text: root.title;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Rectangle {
+            height: 30px;
+            name-field := Field {
+                y: 4px;
+                width: parent.width;
+                text <=> root.name;
+                grab-focus: true;
+                accepted => {
+                    root.save(root.name, root.group, root.new-group);
+                }
+                escape => {
+                    root.cancel();
+                }
+            }
+        }
+        Rectangle {
+            height: 10px;
+        }
+        Text {
+            height: 18px;
+            text: "Group";
+            font-size: 11px;
+            color: Theme.text-3;
+        }
+        Rectangle {
+            height: 30px;
+            group-box := Rectangle {
+                y: 4px;
+                height: 26px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: group-touch.has-hover ? Theme.text-4 : Theme.input-border;
+                background: Theme.bg;
+                Text {
+                    x: 8px;
+                    height: parent.height;
+                    text: root.new ? "New group…" : root.groups[root.group].name;
+                    font-size: 12px;
+                    color: Theme.text-field;
+                    vertical-alignment: center;
+                }
+                Path {
+                    x: parent.width - 18px;
+                    width: 10px;
+                    height: 10px;
+                    viewbox-width: 16;
+                    viewbox-height: 16;
+                    commands: "M4 6l4 4l4-4";
+                    stroke: Theme.text-3;
+                    stroke-width: 1.5px;
+                    stroke-line-cap: round;
+                }
+                group-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        group-popup.show();
+                    }
+                }
+                group-popup := PopupWindow {
+                    y: parent.height + 2px;
+                    width: parent.width;
+                    close-policy: close-on-click-outside;
+                    MenuPanel {
+                        VerticalLayout {
+                            padding: 4px;
+                            for g[i] in root.groups: MenuItem {
+                                text: g.name;
+                                ticks: true;
+                                checked: i == root.group;
+                                clicked => {
+                                    root.group = i;
+                                    group-popup.close();
+                                }
+                            }
+                            MenuSeparator { }
+                            MenuItem {
+                                text: "New group…";
+                                ticks: true;
+                                checked: root.new;
+                                clicked => {
+                                    root.group = root.groups.length;
+                                    group-popup.close();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.new: Rectangle {
+            height: 34px;
+            Field {
+                y: 6px;
+                width: parent.width;
+                text <=> root.new-group;
+                placeholder: "The new group's name";
+                grab-focus: true;
+                accepted => {
+                    root.save(root.name, root.group, root.new-group);
+                }
+                escape => {
+                    root.cancel();
+                }
+            }
+        }
+        Rectangle {
+            height: 10px;
+        }
+        Text {
+            height: 18px;
+            text: "Nodes in the preset";
+            font-size: 11px;
+            color: Theme.text-3;
+        }
+        Flickable {
+            height: root.list-h;
+            content-height: root.nodes.length * 24px;
+            VerticalLayout {
+                for n[i] in root.nodes: Rectangle {
+                    height: 24px;
+                    border-radius: 3px;
+                    background: node-touch.has-hover ? Theme.line : transparent;
+                    Check {
+                        x: 4px;
+                        on: n.checked;
+                    }
+                    Path {
+                        x: 26px;
+                        width: 12px;
+                        height: 12px;
+                        viewbox-width: 16;
+                        viewbox-height: 16;
+                        commands: n.icon;
+                        stroke: n.checked ? Theme.text-2 : Theme.text-4;
+                        stroke-width: 1.5px;
+                        stroke-line-cap: round;
+                    }
+                    Text {
+                        x: 46px;
+                        height: parent.height;
+                        text: n.name;
+                        font-size: 12px;
+                        color: n.checked ? Theme.text-field : Theme.text-4;
+                        vertical-alignment: center;
+                    }
+                    node-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.toggle(i);
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 14px;
+        }
+        HorizontalLayout {
+            height: 26px;
+            spacing: 8px;
+            alignment: start;
+            PanelButton {
+                text: "Save";
+                style: 0;
+                enabled: root.name != "";
+                clicked => {
+                    root.save(root.name, root.group, root.new-group);
+                }
+            }
+            PanelButton {
+                text: "Cancel";
+                style: 2;
+                clicked => {
+                    root.cancel();
+                }
+            }
+        }
+    }
+}

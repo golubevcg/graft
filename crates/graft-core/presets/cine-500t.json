@@ -1,0 +1,21 @@
+{
+  "format": 2,
+  "id": "cine-500t",
+  "name": "Cine 500T",
+  "group": "film",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "film",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "stock": "tungsten-cine-500",
+        "grain_amount": 35.0,
+        "halation_amount": 40.0
+      }
+    }
+  ]
+}

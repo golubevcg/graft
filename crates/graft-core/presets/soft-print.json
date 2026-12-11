@@ -1,0 +1,43 @@
+{
+  "format": 2,
+  "id": "soft-print",
+  "name": "Soft print",
+  "group": "frames",
+  "version": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "exposure",
+      "version": 1,
+      "enabled": true,
+      "input": null,
+      "params": {
+        "ev": 0.3
+      }
+    },
+    {
+      "id": 2,
+      "type": "contrast",
+      "version": 1,
+      "enabled": true,
+      "input": 1,
+      "params": {
+        "contrast": -20.0,
+        "response": "soft"
+      }
+    },
+    {
+      "id": 3,
+      "type": "border",
+      "version": 2,
+      "enabled": true,
+      "input": 2,
+      "params": {
+        "bottom": 4.0,
+        "left": 4.0,
+        "right": 4.0,
+        "top": 4.0
+      }
+    }
+  ]
+}
