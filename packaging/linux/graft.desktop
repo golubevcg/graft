@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Graft
+GenericName=Photo editor
+Comment=Edit photos with nodes
+Exec=graft %F
+Icon=graft
+Terminal=false
+Categories=Graphics;Photography;
+Keywords=photo;raw;nodes;film;
+StartupWMClass=graft

@@ -18,7 +18,7 @@ repeated, masked and branched.
 - **Presets you can see through.** Hover one to preview it on your photo, then open its nodes and
   change them.
 
-Graft is free software (GPL 3.0) for Windows. It should also build on macOS and Linux, but
-nobody has tried it there yet.
+Graft is free software (GPL 3.0) for Windows. There are experimental versions for macOS and Linux
+too.
 
 **New here?** [Install Graft](install.md), then make [your first edit](first-edit.md).

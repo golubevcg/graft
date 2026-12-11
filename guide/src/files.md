@@ -23,11 +23,13 @@ It is plain JSON, so you can read it, or keep it under version control.
 The library (which photos, groups, stars and flags), your presets, the settings and the
 thumbnails are in Graft's app data:
 
-```
-%APPDATA%\Graft
-```
+| | Folder |
+|---|---|
+| Windows | `%APPDATA%\Graft` |
+| macOS | `~/Library/Application Support/Graft` |
+| Linux | `~/.local/share/Graft` |
 
-Paste that into Explorer's address bar to open it.
+On Windows, paste that into Explorer's address bar to open it.
 
 | File | Holds |
 |---|---|
@@ -37,7 +39,7 @@ Paste that into Explorer's address bar to open it.
 | `settings.json`, `export.json` | settings |
 | `crash.log` | crashes, if there were any |
 
-To move Graft to another PC, copy that folder. Photos have to be at the same paths there.
+To move Graft to another computer, copy that folder. Photos have to be at the same paths there.
 
 **To try Graft without touching your library,** start it from a terminal with `--ephemeral`.
 Nothing is remembered and no edits are saved.

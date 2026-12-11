@@ -30,8 +30,8 @@ Threads: UI thread · render thread (owns the GPU queue) · decode and IO worker
 - `graft-app`: Slint UI, wiring, input handling. Its `build.rs` embeds the app icon
   (`assets/icon/graft.ico`, hand-tuned small sizes included) in the Windows executable; the
   window and taskbar icons are loaded from it at the screen's scale, once the native window
-  exists (Slint creates it when the event loop starts). `assets/icon/graft.icns` is for a
-  macOS app bundle (none yet). `title_bar.rs`: on Windows the window has no native frame; the
+  exists (Slint creates it when the event loop starts). `assets/icon/graft.icns` is the
+  macOS app bundle's (`packaging/macos`). `title_bar.rs`: on Windows the window has no native frame; the
   bar is drawn in Slint (moving with winit's `drag_window`, resizing with Slint's resize
   border), and a window subclass (`windows-sys`) answers the system's hit test with
   HTMAXBUTTON over the drawn maximise button, so Windows 11 shows its snap layouts there; the
@@ -396,9 +396,16 @@ Threads: UI thread · render thread (owns the GPU queue) · decode and IO worker
   12, whose older compiler (FXC) refuses some WGSL the others take, above all writing to a vector
   component picked by a variable (`v[i] = x`: use a `switch`, or build the vector whole). A test
   compiles every shader with it (`every_shader_compiles_on_directx`).
-- **Continuous integration** (`.github/workflows/ci.yml`) has no graphics card: the GPU tests skip
-  Windows' software renderer (`Gpu::is_software`) unless `GRAFT_REQUIRE_GPU` is set, and say so.
-  So run `cargo test --workspace` on a machine with a GPU before merging render changes.
+- **Continuous integration** (`.github/workflows/ci.yml`: Windows, Linux, macOS) has no graphics
+  card on Windows and Linux: the GPU tests skip software renderers (`Gpu::is_software`) unless
+  `GRAFT_REQUIRE_GPU` is set, and say so. So run `cargo test --workspace` on a machine with a GPU
+  before merging render changes.
+- **Releases** (`.github/workflows/release.yml`, `packaging/`): a tag builds the Windows installer
+  (Inno Setup, for the current user) and zip, a macOS disk image (a universal app, signed ad hoc
+  only) and a Linux AppImage (built on the oldest Ubuntu there is, for its glibc), and drafts the
+  release. File names carry no version, so `releases/latest/download/…` links always work. Each
+  build runs once there and takes a picture of itself: the app refuses a software renderer unless
+  `SLINT_WGPU_CPU` is set.
 
 ## Storage
 - **Originals are never written.** Photos stay where they are; Graft stores paths.

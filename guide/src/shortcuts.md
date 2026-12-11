@@ -1,5 +1,7 @@
 # Keyboard and mouse
 
+On a Mac, use <kbd>⌘</kbd> where this says <kbd>Ctrl</kbd>.
+
 ## Photos
 
 | Key | Does |

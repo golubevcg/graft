@@ -28,21 +28,26 @@ Everything runs on the graphics card, so the photo follows the sliders.
 
 ## Get it
 
-Download the zip for Windows 10 or 11 from the
-[releases page](https://github.com/golubevcg/graft/releases), unpack it and run `graft.exe`. It
-needs a graphics card with Vulkan or DirectX 12. Windows may warn you about an unknown program:
-[what to do](https://golubevcg.github.io/graft/install.html).
+| | Download |
+|---|---|
+| **Windows** 10 or 11 | [Installer](https://github.com/golubevcg/graft/releases/latest/download/Graft-Windows-setup.exe) · [zip](https://github.com/golubevcg/graft/releases/latest/download/Graft-Windows.zip) |
+| **macOS** 11 or newer, *experimental* | [Disk image](https://github.com/golubevcg/graft/releases/latest/download/Graft-macOS.dmg) |
+| **Linux** (x86_64), *experimental* | [AppImage](https://github.com/golubevcg/graft/releases/latest/download/Graft-Linux-x86_64.AppImage) |
 
-There is no download for macOS or Linux. Graft is written to build on both, but hasn't been tried on
-either.
+You need a graphics card with Vulkan, DirectX 12 or Metal. The first time, your system may warn that it
+doesn't know the program: [what to do](https://golubevcg.github.io/graft/install.html).
+
+Graft is made and used on Windows. The macOS and Linux versions are new and nobody has used them for
+real yet, so please [say how it went](https://github.com/golubevcg/graft/issues).
 
 Then drop some photos on the window and follow
 [Your first edit](https://golubevcg.github.io/graft/first-edit.html).
 
 ## Build it
 
-You need [Rust](https://rustup.rs) 1.95 or newer and a C++ compiler (on Windows, Visual Studio Build
-Tools with "Desktop development with C++").
+You need [Rust](https://rustup.rs) 1.95 or newer and a C++ compiler: on Windows, Visual Studio Build
+Tools with "Desktop development with C++"; on macOS, Xcode's command-line tools; on Linux,
+`build-essential pkg-config libfontconfig1-dev`.
 
 ```
 cargo run --release -p graft-app                 # run it
@@ -73,8 +78,8 @@ Rust, with [wgpu](https://wgpu.rs) for the image work and [Slint](https://slint.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works inside, and
 [docs/FILM.md](docs/FILM.md) explains the film model. The user guide is in [guide/](guide/src).
 
-To release a version, set it in `Cargo.toml` and push a tag such as `v0.1.0`. GitHub builds the zip
-and leaves a draft release to check and publish.
+To release a version, set it in `Cargo.toml` and push a tag such as `v0.1.0`. GitHub builds all the
+downloads (`packaging/`) and leaves a draft release to try and publish.
 
 ## Licence
 

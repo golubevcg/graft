@@ -9,7 +9,9 @@ You need:
 - [Rust](https://rustup.rs) 1.95 or newer.
 - A C++ compiler, for LibRaw. On Windows that's
   [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with "Desktop development
-  with C++". On macOS, Xcode's command-line tools. On Linux, gcc or clang.
+  with C++". On macOS, Xcode's command-line tools (`xcode-select --install`).
+- On Linux, fontconfig too. On Ubuntu and Debian:
+  `sudo apt install build-essential pkg-config libfontconfig1-dev`.
 
 ```
 git clone https://github.com/golubevcg/graft

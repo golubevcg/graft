@@ -10,10 +10,12 @@ graft --backend dx12
 graft --backend vulkan
 ```
 
+On Linux Graft needs a Vulkan driver: see [Install](install.md#linux).
+
 ## Graft crashed
 
 Your edits are saved as you go, so at most the last moment is lost. Crashes are written to
-`%APPDATA%\Graft\crash.log`. Please [report it](https://github.com/golubevcg/graft/issues) with the end
+`crash.log` in [Graft's app data](files.md#everything-else). Please [report it](https://github.com/golubevcg/graft/issues) with the end
 of that file and what you were doing.
 
 ## My sliders do nothing
@@ -36,7 +38,7 @@ gigabytes. Closing other programs that use the card helps.
 
 ## What Graft can't do yet
 
-- Run on macOS or Linux, as far as anyone knows. It is written for them but untested.
+- Promise anything on macOS and Linux. Those versions are experimental.
 - Retouch or clone.
 - Find the sky or a person by itself to mask them.
 - Read or write Lightroom's edits and star ratings (XMP).

@@ -1,9 +1,15 @@
-# Builds a release of Graft for Windows. Push a tag to make one:
+# Builds Graft for Windows, macOS and Linux. Push a tag to make a release:
 #
-#   git tag v0.1.0 && git push origin v0.1.0
+#   git tag v0.1.0
+#   git push origin v0.1.0
 #
-# It ends as a draft under Releases, with the zip attached: read it over, then publish it.
-# Run by hand (Actions › Release › Run workflow) it only builds the zip, to try it out.
+# It ends as a draft under Releases, with the downloads attached: try them, read it over, then
+# publish it. Run by hand (Actions › Release › Run workflow) it builds the same files, and leaves
+# them on the run's own page.
+#
+# The macOS and Linux versions are experimental: if one fails to build, the release goes on
+# without it. Each build is started once and takes a picture of itself (the "screenshots" files
+# on the run's page), on the machine's stand-in for a graphics card; a failure there is a warning.
 name: Release
 
 on:
@@ -12,14 +18,47 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
-  CARGO_ABOUT: cargo-about-0.9.3-x86_64-pc-windows-msvc
-  CARGO_ABOUT_SHA256: 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02
+  RUST: "1.100"
+  # For the pictures: GitHub's machines have no graphics card, only a stand-in.
+  SLINT_WGPU_CPU: "1"
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      CARGO_ABOUT: cargo-about-0.9.3-x86_64-unknown-linux-musl
+      CARGO_ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but Cargo.toml says $version. Change the version there first."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Licences
+        run: |
+          rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+          curl -sSfLO "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$CARGO_ABOUT.tar.gz"
+          echo "$CARGO_ABOUT_SHA256  $CARGO_ABOUT.tar.gz" | sha256sum -c -
+          tar xzf "$CARGO_ABOUT.tar.gz"
+          bash packaging/licences.sh "./$CARGO_ABOUT/cargo-about" licences
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licences
+          path: licences
+
   windows:
+    needs: prepare
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -27,45 +66,157 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - name: Version
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME but Cargo.toml says $version. Change the version there first."
-            exit 1
-          fi
-          echo "NAME=graft-$version-windows-x64" >> "$GITHUB_ENV"
-      - name: Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: licences
+          path: stage/Graft/licences
       - name: Build
-        run: cargo build --release --locked -p graft-app
-      - name: Third-party licences
         run: |
-          curl -sSfLO "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$CARGO_ABOUT.tar.gz"
-          echo "$CARGO_ABOUT_SHA256  $CARGO_ABOUT.tar.gz" | sha256sum -c -
-          tar xzf "$CARGO_ABOUT.tar.gz"
-          "./$CARGO_ABOUT/cargo-about.exe" generate --locked -c packaging/about.toml \
-            -m crates/graft-app/Cargo.toml -o third-party-licences.html packaging/licences.hbs
-      - name: Zip
+          rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+          cargo build --release --locked -p graft-app
+      - name: Zip and installer
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          # Git Bash would turn iscc's /D options into paths.
+          MSYS_NO_PATHCONV: "1"
         run: |
-          mkdir -p "out/$NAME/licences"
-          cp target/release/graft.exe LICENSE "out/$NAME/"
-          cp packaging/README.txt "out/$NAME/README.txt"
-          cp third-party-licences.html "out/$NAME/licences/"
-          cp crates/graft-raw/libraw/LICENSE.LGPL "out/$NAME/licences/LibRaw-LGPL-2.1.txt"
-          cp crates/graft-raw/libraw/COPYRIGHT "out/$NAME/licences/LibRaw-COPYRIGHT.txt"
-          cp crates/graft-lens/lensfun/LICENSE-CC-BY-SA-3.0.txt "out/$NAME/licences/lensfun-database-CC-BY-SA-3.0.txt"
-          cp assets/fonts/OFL.txt "out/$NAME/licences/IBM-Plex-OFL-1.1.txt"
-          cd out && 7z a -tzip "$NAME.zip" "$NAME"
-          sha256sum "$NAME.zip" | tee "$NAME.zip.sha256"
+          mkdir -p out
+          cp target/release/graft.exe LICENSE packaging/README.txt stage/Graft/
+          (cd stage && 7z a -tzip ../out/Graft-Windows.zip Graft)
+          iscc=$(command -v iscc || echo "C:/Program Files (x86)/Inno Setup 6/ISCC.exe")
+          "$iscc" /Q "/DVersion=$VERSION" \
+            "/DStage=$(cygpath -w "$PWD/stage/Graft")" "/O$(cygpath -w "$PWD/out")" \
+            'packaging\windows\graft.iss'
+          ls -l out
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.NAME }}
-          path: out/${{ env.NAME }}.zip
+          name: windows
+          path: out
+          if-no-files-found: error
+      - name: Install it and take a picture
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          Start-Process -Wait out\Graft-Windows-setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $graft = "$env:LOCALAPPDATA\Programs\Graft\graft.exe"
+          $env:GRAFT_SNAPSHOT_SETTLE = "60000"
+          $p = Start-Process -PassThru -Wait $graft "reference\photos\R0000380-southbank.jpg --ephemeral --size 1440x900 --snapshot shots\windows.png"
+          if (-not (Test-Path shots\windows.png)) { throw "No picture: Graft ended with $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-windows
+          path: shots
+          if-no-files-found: ignore
+
+  macos:
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: licences
+          path: licences
+      - name: Build for Apple and Intel processors
+        run: |
+          rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release --locked -p graft-app --target aarch64-apple-darwin
+          cargo build --release --locked -p graft-app --target x86_64-apple-darwin
+          lipo -create -output graft target/aarch64-apple-darwin/release/graft target/x86_64-apple-darwin/release/graft
+          lipo -info graft
+      - name: Disk image
+        run: bash packaging/macos/dmg.sh "${{ needs.prepare.outputs.version }}" graft licences out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: out
+          if-no-files-found: error
+      - name: Open it and take a picture
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GRAFT_SNAPSHOT_SETTLE: "60000"
+        run: |
+          mkdir -p shots
+          hdiutil attach out/Graft-macOS.dmg -mountpoint "$RUNNER_TEMP/graft" -nobrowse
+          "$RUNNER_TEMP/graft/Graft.app/Contents/MacOS/graft" reference/photos/R0000380-southbank.jpg \
+            --ephemeral --size 1440x900 --snapshot shots/macos.png
+          test -s shots/macos.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-macos
+          path: shots
+          if-no-files-found: ignore
+
+  linux:
+    needs: prepare
+    # The oldest Ubuntu GitHub has: what is built here runs on it and everything newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: licences
+          path: licences
+      - name: Build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libfontconfig1-dev
+          rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+          cargo build --release --locked -p graft-app
+      - name: AppImage
+        run: bash packaging/linux/appimage.sh "${{ needs.prepare.outputs.version }}" target/release/graft licences out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: out
+          if-no-files-found: error
+      - name: Run it and take a picture
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GRAFT_SNAPSHOT_SETTLE: "60000"
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
+          mkdir -p shots
+          xvfb-run -a -s "-screen 0 1600x1000x24" out/Graft-Linux-x86_64.AppImage --appimage-extract-and-run \
+            reference/photos/R0000380-southbank.jpg --ephemeral --size 1440x900 --snapshot shots/linux.png
+          test -s shots/linux.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-linux
+          path: shots
+          if-no-files-found: ignore
+
+  release:
+    needs: [prepare, windows, macos, linux]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "{windows,macos,linux}"
+          path: out
+          merge-multiple: true
       - name: Draft release
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "out/$NAME.zip" "out/$NAME.zip.sha256" \
-            --draft --title "Graft ${GITHUB_REF_NAME#v}" --generate-notes
+          (cd out && sha256sum Graft-* | tee SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --draft --title "Graft $VERSION" --notes-file packaging/release-notes.md

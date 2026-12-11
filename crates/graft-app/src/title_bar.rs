@@ -17,8 +17,10 @@ pub fn custom_available() -> bool {
 }
 
 /// The bar's height and a window button's width (logical px, as `app.slint` draws them).
-pub const BAR: f32 = 32.0;
-pub const BUTTON: f32 = 46.0;
+#[cfg(target_os = "windows")]
+const BAR: f32 = 32.0;
+#[cfg(target_os = "windows")]
+const BUTTON: f32 = 46.0;
 
 /// The interface's scale (logical → physical px), for the hit test (f32 bits).
 static SCALE: AtomicU32 = AtomicU32::new(0x3F80_0000);

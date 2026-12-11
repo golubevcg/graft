@@ -399,13 +399,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(backends) = args.backend {
         options.backends = backends;
     }
-    let gpu = Gpu::new(&options).map_err(|e| {
+    let no_gpu = |why: &str| {
         format!(
             "Graft needs a graphics card that supports Vulkan, DirectX 12 or Metal, and found \
-             none it can use. Updating the graphics driver often helps.\n\n({e})"
+             none it can use. Updating the graphics driver often helps.\n\n({why})"
         )
-    })?;
+    };
+    let gpu = Gpu::new(&options).map_err(|e| no_gpu(&e.to_string()))?;
     println!("[graft] GPU: {}", gpu.describe());
+    // The system's stand-in for a graphics card: far too slow, and Slint won't draw with it
+    // either, unless told to (the release workflow's picture of each build does).
+    if gpu.is_software() && std::env::var_os("SLINT_WGPU_CPU").is_none() {
+        return Err(no_gpu(&format!("only {}", gpu.describe())).into());
+    }
     // A resize racing an engine submission is retried, not fatal (`gpu_gate`).
     gpu.device.on_uncaptured_error(gpu_gate::error_handler());
 
@@ -418,6 +424,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             queue: gpu.queue.clone(),
         })
         .select()?;
+    // On Linux, what ties the window to its desktop entry (packaging/linux/graft.desktop), and
+    // so to its name and icon in the dock.
+    #[cfg(target_os = "linux")]
+    slint::set_xdg_app_id("graft")?;
 
     let app = AppWindow::new()?;
     app.set_version(env!("CARGO_PKG_VERSION").into());

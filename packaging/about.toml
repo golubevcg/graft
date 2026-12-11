@@ -23,7 +23,12 @@ accepted = [
     "OFL-1.1",
     "GPL-3.0-only",
 ]
-targets = ["x86_64-pc-windows-msvc"]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 # Graft's own crates: their licence is the LICENSE file.
