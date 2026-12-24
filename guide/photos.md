@@ -53,6 +53,8 @@ Hold <kbd>Ctrl</kbd> and click thumbnails in the strip to pick more than one, or
 - A preset you choose goes to all of them.
 - <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> exports them all.
 
+With exactly two picked, you can also [compare them](viewer.md#comparing-two-photos).
+
 ## Removing photos
 
 <kbd>Delete</kbd> takes the open photo out of the group, or out of Graft if you're in a folder.

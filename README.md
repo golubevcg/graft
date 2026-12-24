@@ -14,7 +14,8 @@ one you have. The photo fills the window, and the nodes sit quietly beside it.
 ## Try another look
 
 Point at a node and click its fork button. The branch gets a copy of every node below it: change a few,
-keep the rest. Then flip between the two with a **Switch**, or **Blend** them.
+keep the rest. Then flip between the two with a **Switch**, or **Blend** them. Drag the second input
+of either to another node to compare with that instead.
 
 ![The dunes in black and white: a branch with Black & White and Film beside the main column, joined again by a Switch](guide/images/branches.webp)
 
@@ -28,7 +29,10 @@ keep the rest. Then flip between the two with a **Switch**, or **Blend** them.
 - **Film.** One node that exposes, develops and prints a film stock, with grain and halation.
 - **Presets** you can preview by pointing at them, then open and change.
 - **Masks** you paint, draw or pick by brightness or colour, and share between nodes.
-- **A loupe** to drag over the photo, and before and after side by side.
+- **Two photos compared**, one after the other or side by side, zoomed and moved together.
+- **A histogram in colour**, with the clipped highlights and shadows marked on the photo.
+- **A loupe** to drag over the photo, and before and after side by side. <kbd>F</kbd> fills the screen
+  with the photo.
 - **Folders, groups, stars and flags** to sort your photos.
 - **Export** to JPEG, PNG or 16-bit TIFF, one photo or a whole folder.
 
@@ -87,8 +91,9 @@ Rust, with [wgpu](https://wgpu.rs) for the image work and [Slint](https://slint.
 [docs/FILM.md](docs/FILM.md) explains the film model. The guide and website are in [guide/](guide)
 ([VitePress](https://vitepress.dev): `npm install`, then `npm run dev` there).
 
-To release a version, set it in `Cargo.toml` and push a tag such as `v0.1.0`. GitHub builds all the
-downloads (`packaging/`) and leaves a draft release to try and publish.
+To release a version, set it in `Cargo.toml`, build once (that updates `Cargo.lock`), say what's new in
+[packaging/release-notes.md](packaging/release-notes.md), and push a tag such as `v0.2.0`. GitHub
+builds all the downloads (`packaging/`) and leaves a draft release to try and publish.
 
 ## Licence
 

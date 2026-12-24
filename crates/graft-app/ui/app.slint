@@ -12,10 +12,10 @@ import "../../../assets/fonts/IBMPlexSans-Medium.ttf";
 import "../../../assets/fonts/IBMPlexSans-SemiBold.ttf";
 import "../../../assets/fonts/IBMPlexMono-Regular.ttf";
 import "../../../assets/fonts/IBMPlexMono-Medium.ttf";
-import { Theme, MenuItem, SubmenuItem, MenuPanel, MenuSeparator } from "common.slint";
+import { Theme, MenuItem, SubmenuItem, MenuPanel, MenuSeparator, Backgrounds, BackgroundItems } from "common.slint";
 export { Theme }
-import { PhotoData, SourceRow, PhotoStrip, DrawerTab, PhotoToolbar, Drawer, Stars, Tooltip, Icons } from "photos.slint";
-export { PhotoData, SourceRow }
+import { PhotoData, Compared, SourceRow, PhotoStrip, DrawerTab, PhotoToolbar, Drawer, Stars, Tooltip, Icons } from "photos.slint";
+export { PhotoData, Compared, SourceRow }
 import { PickerRow, PickerGroup, SaveNode, PresetPicker, PresetConfirm, PresetSave } from "presets.slint";
 export { PickerRow, PickerGroup, SaveNode }
 
@@ -32,9 +32,11 @@ export global Drag {
     in-out property <int> target: -1;
 }
 
-// Keys held: Space (a drag pans the canvas).
+// Keys held: Space (a drag pans the canvas); Alt (on a white or black point's slider, the
+// photo shows only what clips).
 global Held {
     in-out property <bool> space;
+    in-out property <bool> alt;
 }
 
 // When the wheel last scrolled (or zoomed) the canvas: a turn of the wheel still scrolling the
@@ -116,6 +118,19 @@ export struct RowData {
     log: bool,
 }
 
+// The viewed image's histogram: path commands in a 256 × 76 box. What red, green and blue share
+// (grey), what one or two of them have above the rest, and the line along the top.
+export struct HistogramShapes {
+    grey: string,
+    red: string,
+    green: string,
+    blue: string,
+    yellow: string,
+    cyan: string,
+    magenta: string,
+    line: string,
+}
+
 // A piece of a node's summary (the changed settings under its name): a value (its setting's
 // key), a separator or "+N" (key empty), at a column and line in characters (IBM Plex Mono).
 export struct SummaryItem {
@@ -157,6 +172,8 @@ export struct CardData {
     shared: bool,
     maskable: bool,
     highlight: bool,
+    // While a second input is being connected: it can't read this one (dimmed).
+    barred: bool,
     // An image node (it can branch); the first and last of its column.
     image: bool,
     first: bool,
@@ -191,9 +208,10 @@ export struct WireData {
     from: int,
 }
 
-// A socket's centre (base units). kind 0: an input its wire shows; 1: node `node`'s mask input,
-// 2: Merge `node`'s side input (both clickable, shown only with a mask, or while the node is
-// hovered or selected), `has` a mask.
+// A socket's centre (base units). kind 1: Blend or Switch `node`'s second input (always shown;
+// dragged, it connects to another node); 2: Merge `node`'s side input (shown only with a mask,
+// `has`, or while the node is hovered or selected); 3: Blend or Switch `node`'s first input
+// (always shown), which reads `from` (-1: the photo).
 export struct SocketData {
     x: float,
     y: float,
@@ -201,7 +219,8 @@ export struct SocketData {
     kind: int,
     node: int,
     has: bool,
-    // Kinds 1 and 2: node `node` is selected.
+    from: int,
+    // Node `node` is selected.
     selected: bool,
 }
 
@@ -445,6 +464,10 @@ component ValueSlider {
             reject
         }
         pointer-event(e) => {
+            // (The keys say so too, while the pointer stays still; they may be a text field's.)
+            if (self.pressed || e.kind == PointerEventKind.down) {
+                Held.alt = e.modifiers.alt;
+            }
             if (e.button == PointerEventButton.middle && e.kind == PointerEventKind.down) {
                 self.middle = true;
                 root.ladder-press(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
@@ -494,6 +517,50 @@ component LadderArea inherits TouchArea {
     moved => {
         if (self.middle) {
             root.ladder-move(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+}
+
+// A Blend's or Switch's second input, by hand: a click (`tap`), or a drag to the node it should
+// read (window coordinates).
+component ConnectArea inherits TouchArea {
+    // Only a click otherwise.
+    in property <bool> drags: true;
+    callback tap();
+    callback wire-begin(length, length);
+    callback wire-drag(length, length);
+    callback wire-drop();
+    private property <length> press-x;
+    private property <length> press-y;
+    // Dragging, and whether this press was a drag (its release is no click).
+    private property <bool> wiring;
+    private property <bool> dragged;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+            self.press-x = self.absolute-position.x + self.mouse-x;
+            self.press-y = self.absolute-position.y + self.mouse-y;
+            self.wiring = false;
+            self.dragged = false;
+        } else if (self.wiring && (e.kind == PointerEventKind.cancel || (e.kind == PointerEventKind.up && e.button == PointerEventButton.left))) {
+            self.wiring = false;
+            root.wire-drop();
+        }
+    }
+    moved => {
+        let x = self.absolute-position.x + self.mouse-x;
+        let y = self.absolute-position.y + self.mouse-y;
+        if (root.drags && self.pressed && !self.dragged && abs(x - self.press-x) + abs(y - self.press-y) > 5px) {
+            self.dragged = true;
+            self.wiring = true;
+            root.wire-begin(self.press-x, self.press-y);
+        }
+        if (self.wiring) {
+            root.wire-drag(x, y);
+        }
+    }
+    clicked => {
+        if (!self.dragged) {
+            root.tap();
         }
     }
 }
@@ -1428,6 +1495,9 @@ component Card inherits Rectangle {
     in property <bool> before;
     // On the workspace's paper: its fill opaque (the same shade), so the grain stays off it.
     in property <bool> solid;
+    // Offered to an input being connected: at full strength, even an untouched node.
+    in property <bool> offered;
+    private property <bool> quiet: root.data.quiet && !root.data.selected && !root.offered;
     out property <bool> hovered: body.has-hover || head-touch.has-hover || off.hovered || viewer.hovered || fork-touch.has-hover;
     // Click on the header: select it (toggling it in the selection with Shift or Ctrl).
     callback select(bool);
@@ -1501,7 +1571,7 @@ component Card inherits Rectangle {
         }
     }
 
-    background: root.data.quiet && !root.data.selected ? (root.solid ? Theme.node-fill-quiet-solid : Theme.node-fill-quiet) : (root.solid ? Theme.node-fill-solid : Theme.node-fill);
+    background: root.quiet ? (root.solid ? Theme.node-fill-quiet-solid : Theme.node-fill-quiet) : (root.solid ? Theme.node-fill-solid : Theme.node-fill);
 
     // Using the mask whose badge is hovered: a soft orange outline.
     if root.data.highlight: Rectangle {
@@ -1659,7 +1729,7 @@ component Card inherits Rectangle {
             viewbox-width: 16;
             viewbox-height: 16;
             commands: root.data.icon;
-            stroke: root.off-look ? Theme.text-4 : root.data.selected ? (root.data.mask ? Theme.mask-icon : Theme.teal-icon) : root.data.quiet ? Theme.text-4 : Theme.text-2;
+            stroke: root.off-look ? Theme.text-4 : root.data.selected ? (root.data.mask ? Theme.mask-icon : Theme.teal-icon) : root.quiet ? Theme.text-4 : Theme.text-2;
             stroke-width: 1.5px * Theme.k;
             stroke-line-cap: round;
         }
@@ -1670,7 +1740,7 @@ component Card inherits Rectangle {
             height: 16px * Theme.k;
             text: root.data.name;
             font-size: 13px * Theme.k;
-            color: root.off-look || (root.data.quiet && !root.data.selected) ? Theme.text-4 : Theme.text;
+            color: root.off-look || root.quiet ? Theme.text-4 : Theme.text;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -1927,13 +1997,13 @@ component Card inherits Rectangle {
 
 // The Preset card at the top of the graph, the graph's source (the photo): a flat row like the
 // nodes', solid, the preset's name (in line with the nodes' names), and under it the file's,
-// with "modified" once the graph differs from the preset. A click opens the presets;
-// middle-drag pans.
+// with "modified" once the graph differs from the preset. Outlined in teal: the start is seen
+// at a glance. A click opens the presets; middle-drag pans.
 component PresetCard inherits Rectangle {
     in property <string> name;
     in property <string> file;
     in property <bool> modified;
-    // Its picker is open: outlined teal, the chevron up.
+    // Its picker is open: the outline bright, the chevron up.
     in property <bool> opened;
     // A click: its menu, below it (window coordinates).
     callback open(length, length);
@@ -1941,8 +2011,8 @@ component PresetCard inherits Rectangle {
     callback pan-move(length, length);
 
     background: touch.has-hover || root.opened ? Theme.surface : Theme.source-fill;
-    border-width: root.opened ? 1px : 0px;
-    border-color: Theme.teal-border;
+    border-width: 1px;
+    border-color: root.opened ? Theme.teal-border : Theme.teal-cell;
 
     // A photo: where the graph starts.
     Path {
@@ -2238,6 +2308,15 @@ component PaperFade inherits Rectangle {
     }
 }
 
+// One of the histogram's colours, filling it. (A Path fits its viewbox inside its size.)
+component HistogramFill inherits Path {
+    in property <string> shape;
+    visible: root.shape != "";
+    commands: root.shape;
+    viewbox-width: 256;
+    viewbox-height: 76;
+}
+
 export component AppWindow inherits Window {
     title: "Graft";
     // The app icon (on Windows, the executable's .ico takes over: `windows_icons` in main.rs).
@@ -2248,7 +2327,7 @@ export component AppWindow inherits Window {
     in property <bool> maximised;
     in property <bool> maximise-hot;
     no-frame: root.custom-frame;
-    resize-border-width: root.custom-frame && !root.maximised ? 6px : 0px;
+    resize-border-width: root.custom-frame && !root.maximised && !root.photo-only ? 6px : 0px;
     callback title-drag();
     callback toggle-maximised();
     callback minimise();
@@ -2457,6 +2536,12 @@ export component AppWindow inherits Window {
     callback view(int);
     callback edit(int, string, float);
     callback drag-start(int, string);
+    // Alt pressed or let go.
+    callback alt-changed(bool);
+    private property <bool> alt-held: Held.alt;
+    changed alt-held => {
+        root.alt-changed(self.alt-held);
+    }
     callback drag-end();
     // Click on a setting's label: back to its default.
     callback reset(int, string);
@@ -2706,11 +2791,9 @@ export component AppWindow inherits Window {
     callback split-changed();
 
     // ── Histogram ───────────────────────────────────────────────────────────────────────
-    // The viewed image's brightness (bottom-right): a filled shape and its top line, path
-    // commands in a 256 × 64 box.
-    in property <string> histogram-fill;
-    in property <string> histogram-line;
-    // The viewed image has clipped highlights / crushed shadows (the histogram's triangles).
+    // The viewed image's red, green and blue (the node area's top).
+    in property <HistogramShapes> histogram;
+    // The viewed image has clipped highlights / crushed shadows (the histogram's buttons).
     in property <bool> clipped-highlights;
     in property <bool> clipped-shadows;
 
@@ -2723,14 +2806,56 @@ export component AppWindow inherits Window {
     in property <string> guide-lines;
     in property <float> guide-w: 1;
     in property <float> guide-h: 1;
-    // The clipping warning (the button, J, or a histogram triangle for one half): clipped
-    // highlights red, crushed shadows blue, on the viewer only.
+    // The clipping warning (the button, J, or a histogram button for one half): clipped
+    // highlights red, crushed shadows blue, on the viewer only. `clip-peek`: a half shown
+    // while the pointer is over its button (1 shadows, 2 highlights).
     in-out property <bool> clip-highlights;
     in-out property <bool> clip-shadows;
+    out property <int> clip-peek;
     callback clip-changed();
+    function peek-clipping(half: int) {
+        if (root.clip-peek != half) {
+            root.clip-peek = half;
+            root.clip-changed();
+        }
+    }
 
     // Ctrl+= / Ctrl+- / Ctrl+0: interface size one step larger (1), smaller (-1), or 100% (0).
     callback interface-size(int);
+
+    // ── Full screen ─────────────────────────────────────────────────────────────────────
+    // The photo alone, fitted to the whole screen (F, as in Lightroom): Rust puts the window
+    // there and back. The viewer is the whole window then, over everything of the interface;
+    // the photo's tools (zoom, the loupe, before / after, the stars) work as ever.
+    in property <bool> photo-only;
+    // F down (true) or up: held, the full screen lasts while it is; tapped, it toggles.
+    callback full-key(bool);
+    callback toggle-full();
+    // The photo before (-1) or after (1) the open one.
+    callback step-photo(int);
+
+    // ── Comparing two photos ────────────────────────────────────────────────────────────
+    // Two picked in the strip: the toolbar shows either (A, B, or the arrows), or both side by
+    // side (C), zoomed and moved together. One is always the open photo, in the viewer as ever;
+    // side by side, the other has the area's other half: `other-photo`, a texture like
+    // `photo`, once it is drawn (`other-ready`), and until then its thumbnail.
+    in property <bool> pair;
+    // The open one: 0 A (the first in the strip, on the left), 1 B.
+    in property <int> pair-open;
+    in property <Compared> pair-a;
+    in property <Compared> pair-b;
+    in property <bool> beside;
+    // Open A (0), B (1), or the one that isn't open (-1).
+    callback compare-show(int);
+    callback compare-beside();
+    in property <image> other-photo;
+    in property <image> other-placeholder;
+    in property <bool> other-ready;
+    in property <length> other-photo-x;
+    in property <length> other-photo-y;
+    in property <length> other-photo-width;
+    in property <length> other-photo-height;
+    out property <length> other-x: root.pair-open == 1 ? root.area-x : root.area-x + root.half-width + 2px;
 
     // ── Layout ──────────────────────────────────────────────────────────────────────────
     // The title bar (with the menus): 32 px.
@@ -2741,16 +2866,22 @@ export component AppWindow inherits Window {
     // above it); keep in step with `TOOLBAR_ROOM` in main.rs.
     out property <length> toolbar-room: 56px;
     // The node area: as wide as the user made it (dragging its left edge), or by default
-    // 380 px. Nothing else changes it: not masks, not branches (they are panned to). 300 to
-    // 560 px, and never leaving the photo less than 240 px (unless that would make it narrower
-    // than 300). The viewer ends where it starts.
-    private property <length> node-column-max: max(300px, min(560px, root.width - root.strip-width - 240px));
-    private property <length> node-column: clamp(root.node-column-width > 0 ? root.node-column-width : 380px, 300px, root.node-column-max);
-    // The room either side of the main column (base units).
+    // 392 px. Nothing else changes it: not masks, not branches (they are panned to). 312 to
+    // 572 px, and never leaving the photo less than 240 px (unless that would make it narrower
+    // than 312). The viewer ends where it starts.
+    private property <length> node-column-min: 312px;
+    private property <length> node-column-max: max(root.node-column-min, min(572px, root.width - root.strip-width - 240px));
+    private property <length> node-column: clamp(root.node-column-width > 0 ? root.node-column-width : 392px, root.node-column-min, root.node-column-max);
+    // The room left of the main column (base units; the photo keeps 16 px of its own beside
+    // it), and right of it: about as much as both, so nothing touches the monitor's edge.
     private property <length> column-margin: 14px;
+    private property <length> column-end: 24px;
+    // What is between them, as wide as the cards come out: the nodes, the histogram, the
+    // presets' picker.
+    private property <length> column-w: root.card-width * Theme.rest * 1px;
     // The image cards' width (base units): the node area's at rest, less the margins. Rust
     // lays the cards out at it (and lays them out again as it changes).
-    out property <float> card-width: max(305, round(root.node-column / 1px / Theme.rest - 2 * root.column-margin / 1px));
+    out property <float> card-width: max(305, round((root.node-column - root.column-end) / 1px / Theme.rest - root.column-margin / 1px));
     callback card-width-changed(float);
     changed card-width => {
         Metrics.card-w = self.card-width;
@@ -2759,13 +2890,21 @@ export component AppWindow inherits Window {
     init => {
         Metrics.card-w = root.card-width;
     }
-    // Its left edge, and its bottom strip: the histogram and the status line on the panel's own
-    // grey (no box); the graph is never drawn under it.
+    // Its left edge; its top band, the histogram, as wide as the nodes under it (none while it
+    // is hidden: the graph moves up); and its bottom strip, the status line. Both on the panel's
+    // own grey (no box); the graph is never drawn under them.
     out property <length> panel-x: root.width - root.node-column;
-    private property <length> panel-strip: 84px;
+    private property <length> hist-h: round(root.column-w * 76 / 256 / 1px) * 1px;
+    private property <float> hist-open: root.has-photo && root.histogram-on ? 1 : 0;
+    animate hist-open {
+        duration: 160ms;
+        easing: ease-in-out;
+    }
+    private property <length> panel-top: root.menu-height + root.hist-h * root.hist-open;
+    private property <length> panel-strip: 36px;
     private property <length> panel-bottom: root.height - root.panel-strip;
-    // Behind the photo, the viewer only (View menu, or a right-click on the viewer): 0 the
-    // workspace's grey, 1 mid grey, 2 black. Remembered.
+    // Behind the photo, the viewer only (View menu, or a right-click on the viewer): one of
+    // `Backgrounds`, 0 the workspace's grey. Remembered.
     in-out property <int> viewer-background;
     callback viewer-background-changed();
     function set-viewer-background(choice: int) {
@@ -2773,8 +2912,8 @@ export component AppWindow inherits Window {
         root.viewer-background-changed();
     }
     // The workspace's paper: a faint, still grain in its grey, around the photo and behind the
-    // graph (View › Paper texture; remembered). Its tile (`paper.rs`, made once); off with a
-    // mid grey or black viewer background.
+    // graph (View › Paper texture; remembered). Its tile (`paper.rs`, made once); off with any
+    // other viewer background.
     in property <image> paper;
     in-out property <bool> paper-on: true;
     callback paper-changed();
@@ -2787,10 +2926,15 @@ export component AppWindow inherits Window {
         root.viewer-menu-y = y;
         viewer-menu.show();
     }
-    out property <length> viewer-x: root.strip-width;
-    out property <length> viewer-width: max(0px, root.width - root.strip-width - root.node-column);
-    out property <length> viewer-y: root.menu-height;
-    out property <length> viewer-height: root.height - root.menu-height;
+    // The photo area: between the strip and the node area. The viewer (the open photo's place)
+    // is all of it, or its half with two photos side by side, a 2 px gap between them.
+    private property <length> area-x: root.photo-only ? 0px : root.strip-width;
+    private property <length> area-width: root.photo-only ? root.width : max(0px, root.width - root.strip-width - root.node-column);
+    private property <length> half-width: max(0px, (root.area-width - 2px) / 2);
+    out property <length> viewer-x: root.beside && root.pair-open == 1 ? root.area-x + root.half-width + 2px : root.area-x;
+    out property <length> viewer-width: root.beside ? root.half-width : root.area-width;
+    out property <length> viewer-y: root.photo-only ? 0px : root.menu-height;
+    out property <length> viewer-height: root.photo-only ? root.height : root.height - root.menu-height;
     changed viewer-width => {
         root.viewer-resized();
     }
@@ -2802,8 +2946,8 @@ export component AppWindow inherits Window {
     // Where frame-nodes puts it (the mask cards go to its right): the graph's top. Panning never
     // takes the canvas below it (nothing is above the Preset card).
     out property <length> canvas-home-x: root.width - root.node-column + root.column-margin * Theme.rest;
-    out property <length> canvas-home-y: root.menu-height + 20px * Theme.rest + root.crumb-h;
-    // The breadcrumb's band at the panel's top, while a mask is open (the graph moves down
+    out property <length> canvas-home-y: root.panel-top + 20px * Theme.rest + root.crumb-h;
+    // The breadcrumb's band under the histogram, while a mask is open (the graph moves down
     // under it).
     private property <length> crumb-h: root.mask-focus ? 30px : 0px;
     animate crumb-h {
@@ -2825,7 +2969,7 @@ export component AppWindow inherits Window {
 
     // Back to the home position; smaller if the graph is wider than the node area.
     public function frame-nodes() {
-        let natural = (2 * root.column-margin + root.graph-width * 1px) * Theme.rest;
+        let natural = (root.column-margin + root.graph-width * 1px) * Theme.rest + root.column-end;
         let cap = root.node-column;
         // Not below half size: past that, the rest is panned to. (The main column alone is
         // the node area's width, give or take its rounding.)
@@ -2850,6 +2994,9 @@ export component AppWindow inherits Window {
     changed height => {
         root.clamp-pan();
     }
+    changed panel-top => {
+        root.clamp-pan();
+    }
 
     // Pans (not zooms) just enough to show a part of the graph (base units: what was just
     // added): sideways keeping its left edge in the node area, down keeping its top in view.
@@ -2862,10 +3009,9 @@ export component AppWindow inherits Window {
     // The pans `reveal` would make.
     pure function reveal-dx(x0: float, x1: float) -> length {
         let unit = Theme.k * 1px;
-        let margin = root.column-margin * Theme.rest;
-        let left = root.width - root.node-column + margin;
+        let left = root.canvas-home-x;
         let a = root.canvas-x + x0 * unit;
-        let past-right = max(0px, root.canvas-x + x1 * unit - (root.width - margin));
+        let past-right = max(0px, root.canvas-x + x1 * unit - (root.width - root.column-end));
         let past-left = max(0px, left - (a - past-right));
         root.canvas-dx + past-left - past-right
     }
@@ -2884,12 +3030,20 @@ export component AppWindow inherits Window {
     private property <length> glide-from-y;
     private property <length> glide-to-x;
     private property <length> glide-to-y;
+    // Its zoom (the same, but to and from the whole graph).
+    private property <float> glide-from-k;
+    private property <float> glide-to-k;
     private property <duration> glide-start;
     function glide(dx: length, dy: length) {
+        root.glide-view(dx, dy, Theme.k);
+    }
+    function glide-view(dx: length, dy: length, k: float) {
         root.glide-from-x = root.canvas-dx;
         root.glide-from-y = root.canvas-dy;
+        root.glide-from-k = Theme.k;
         root.glide-to-x = dx;
         root.glide-to-y = dy;
+        root.glide-to-k = k;
         root.glide-start = animation-tick();
         root.gliding = true;
     }
@@ -2901,8 +3055,15 @@ export component AppWindow inherits Window {
             let e = t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) * (2 - 2 * t) / 2;
             root.canvas-dx = root.glide-from-x + (root.glide-to-x - root.glide-from-x) * e;
             root.canvas-dy = root.glide-from-y + (root.glide-to-y - root.glide-from-y) * e;
+            if (root.glide-from-k != root.glide-to-k) {
+                Theme.k = root.glide-from-k + (root.glide-to-k - root.glide-from-k) * e;
+            }
             if (t >= 1) {
                 root.gliding = false;
+            }
+            // The graph moved under the pointer.
+            if (root.wire-on) {
+                root.wire-look();
             }
         }
     }
@@ -2917,7 +3078,7 @@ export component AppWindow inherits Window {
     public function glide-to-column(x0: float, x1: float, y0: float, h0: float) {
         let unit = Theme.k * 1px;
         let top = root.canvas-y + y0 * unit;
-        let seen = top + h0 * unit > root.menu-height + root.crumb-h && top < root.panel-bottom - 12px;
+        let seen = top + h0 * unit > root.panel-top + root.crumb-h && top < root.panel-bottom - 12px;
         root.glide(root.reveal-dx(x0, x1), seen ? root.canvas-dy : root.reveal-dy(y0, y0 + h0));
     }
     // Opening a mask: where the view was, to glide back to.
@@ -2930,6 +3091,82 @@ export component AppWindow inherits Window {
     }
     public function glide-back() {
         root.glide(root.focus-from-x, max(-root.scroll-range, min(0px, root.focus-from-y)));
+    }
+
+    // ── Connecting a second input by hand ───────────────────────────────────────────────
+    // A Blend's or Switch's second input dragged (from its socket, or its wire's ⊕): the graph
+    // is shown whole, over the photo's place too (the photo steps back), a wire follows the
+    // pointer, and the node under it is outlined; let go there, the input reads that node.
+    // Anywhere else, or Esc: nothing changes. The view goes back where it was.
+    private property <bool> wire-on;
+    // Moved far enough to mean it (the graph shrinks under the pointer: a twitch must not
+    // connect to whatever arrives there).
+    private property <bool> wire-far;
+    private property <int> wire-join: -1;
+    private property <length> wire-press-x;
+    private property <length> wire-press-y;
+    private property <length> wire-px;
+    private property <length> wire-py;
+    // The input's socket, and the output of the node it would read (`wire-to`; -1: none), base
+    // units; and what letting go does.
+    in property <float> wire-x0;
+    in property <float> wire-y0;
+    in property <int> wire-to: -1;
+    in property <float> wire-x1;
+    in property <float> wire-y1;
+    in property <string> wire-tip;
+    callback wire-start(int);
+    callback wire-move(float, float);
+    callback wire-end(bool);
+    // Where the view was.
+    private property <length> wire-view-x;
+    private property <length> wire-view-y;
+    private property <float> wire-view-k;
+    function wire-begin(join: int, x: length, y: length) {
+        root.tip-on = false;
+        keys.focus();
+        root.wire-view-x = root.gliding ? root.glide-to-x : root.canvas-dx;
+        root.wire-view-y = root.gliding ? root.glide-to-y : root.canvas-dy;
+        root.wire-view-k = root.gliding ? root.glide-to-k : Theme.k;
+        root.wire-join = join;
+        root.wire-far = false;
+        root.wire-press-x = x;
+        root.wire-press-y = y;
+        root.wire-px = x;
+        root.wire-py = y;
+        root.wire-on = true;
+        root.wire-start(join);
+        // The whole graph, as large as fits between the filmstrip and the window's edge.
+        let wide = (root.width - root.strip-width - 24px - root.column-end) / (root.graph-width * 1px);
+        let tall = (root.panel-bottom - 12px - root.canvas-home-y) / (max(1, root.graph-bottom) * 1px);
+        let k = clamp(min(wide, tall), 0.3, root.wire-view-k);
+        let left = min(root.canvas-home-x, root.width - root.column-end - root.graph-width * k * 1px);
+        root.glide-view(left - root.canvas-home-x, 0, k);
+    }
+    function wire-drag(x: length, y: length) {
+        if (!root.wire-on) {
+            return;
+        }
+        root.wire-px = x;
+        root.wire-py = y;
+        if (abs(x - root.wire-press-x) + abs(y - root.wire-press-y) > 24px) {
+            root.wire-far = true;
+        }
+        root.wire-look();
+    }
+    // What is under the pointer now.
+    function wire-look() {
+        if (root.wire-far) {
+            root.wire-move(root.to-base-x(root.wire-px), root.to-base-y(root.wire-py));
+        }
+    }
+    function wire-finish(connect: bool) {
+        if (!root.wire-on) {
+            return;
+        }
+        root.wire-on = false;
+        root.wire-end(connect && root.wire-far);
+        root.glide-view(root.wire-view-x, root.wire-view-y, root.wire-view-k);
     }
 
     // Panning the canvas by dragging (window coordinates): from a card, or the canvas itself.
@@ -2979,13 +3216,18 @@ export component AppWindow inherits Window {
     // Keys: undo / redo, export, remove photo, frame nodes, before / after, loupe, interface
     // size (unless a text field has focus).
     keys := FocusScope {
-        // A Space released elsewhere would never come back here.
+        // A Space or Alt released elsewhere would never come back here.
         changed has-focus => {
             if (!self.has-focus) {
                 Held.space = false;
+                Held.alt = false;
             }
         }
         key-released(event) => {
+            if (event.text == Key.Alt) {
+                Held.alt = false;
+                return accept;
+            }
             if (event.text == "z" || event.text == "Z") {
                 root.loupe-key(false);
                 return accept;
@@ -2998,9 +3240,24 @@ export component AppWindow inherits Window {
                 root.before-key(false);
                 return accept;
             }
+            if (event.text == "f" || event.text == "F") {
+                root.full-key(false);
+                return accept;
+            }
             reject
         }
         key-pressed(event) => {
+            if (event.text == Key.Alt) {
+                Held.alt = true;
+                return accept;
+            }
+            // Connecting a second input: Esc gives up; nothing else while the button is down.
+            if (root.wire-on) {
+                if (event.text == Key.Escape) {
+                    root.wire-finish(false);
+                }
+                return accept;
+            }
             // The drawer: Tab, Esc or ‹ close it; the arrows move (Shift: extending the
             // selection); Enter opens the photo; Space a quick look; Ctrl+A selects all. The
             // stars and flags below work here too.
@@ -3044,8 +3301,26 @@ export component AppWindow inherits Window {
                     return accept;
                 }
             } else if (event.text == Key.Tab && !event.modifiers.control) {
+                if (root.photo-only) {
+                    root.toggle-full();
+                }
                 root.set-drawer(true);
                 return accept;
+            }
+            // Full screen: Esc leaves it, the arrows go through the photos; nothing out of
+            // sight is deleted.
+            if (root.photo-only) {
+                if (event.text == Key.Escape) {
+                    root.toggle-full();
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow || event.text == Key.UpArrow || event.text == Key.RightArrow || event.text == Key.DownArrow) {
+                    root.step-photo(event.text == Key.LeftArrow || event.text == Key.UpArrow ? -1 : 1);
+                    return accept;
+                }
+                if (event.text == Key.Delete || event.text == Key.Backspace) {
+                    return accept;
+                }
             }
             // Stars (0–5) and flags (P pick, X reject, U unflag).
             if (!event.modifiers.control && !event.modifiers.alt && (root.has-photo || root.drawer-open)) {
@@ -3082,6 +3357,10 @@ export component AppWindow inherits Window {
             if (event.text == Key.Escape && root.mask-focus) {
                 root.leave-focus();
                 root.tip-on = false;
+                return accept;
+            }
+            if (event.text == Key.Escape && root.beside && !root.ghost-on) {
+                root.compare-beside();
                 return accept;
             }
             if (event.text == Key.Escape) {
@@ -3153,8 +3432,26 @@ export component AppWindow inherits Window {
                 }
                 return accept;
             }
-            // F: over the photo, fit it; anywhere else, frame the nodes.
-            if (!event.modifiers.control && (event.text == "f" || event.text == "F")) {
+            // Two photos picked: C both side by side, the arrows one or the other.
+            if (!event.modifiers.control && !event.modifiers.alt && (event.text == "c" || event.text == "C") && root.has-photo) {
+                if (!event.repeat) {
+                    root.compare-beside();
+                }
+                return accept;
+            }
+            if (root.pair && !event.modifiers.control && !event.modifiers.alt && (event.text == Key.LeftArrow || event.text == Key.RightArrow)) {
+                root.compare-show(event.text == Key.LeftArrow ? 0 : 1);
+                return accept;
+            }
+            // F: full screen (held or tapped).
+            if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && (event.text == "f" || event.text == "F")) {
+                if (!event.repeat && root.has-photo) {
+                    root.full-key(true);
+                }
+                return accept;
+            }
+            // Shift+F: over the photo, fit it; anywhere else, frame the nodes.
+            if (!event.modifiers.control && !event.modifiers.alt && (event.text == "f" || event.text == "F")) {
                 if (root.has-photo && root.pointer-in-viewer && root.hover-card < 0) {
                     root.fit-photo();
                 } else {
@@ -3211,7 +3508,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Whether the pointer was last over the viewer (the photo or around it), for F.
+    // Whether the pointer was last over the viewer (the photo or around it), for Shift+F.
     private property <bool> pointer-in-viewer;
 
     // ── Node canvas (bottom layer) ──────────────────────────────────────────────────────
@@ -3235,7 +3532,7 @@ export component AppWindow inherits Window {
         mouse-cursor: self.panning ? MouseCursor.grabbing : Held.space ? MouseCursor.grab : MouseCursor.default;
         pointer-event(e) => {
             if (e.kind == PointerEventKind.move) {
-                root.pointer-in-viewer = self.mouse-x >= root.viewer-x && self.mouse-x < root.panel-x && self.mouse-y >= root.viewer-y;
+                root.pointer-in-viewer = self.mouse-x >= root.area-x && self.mouse-x < root.panel-x && self.mouse-y >= root.viewer-y;
                 root.pointer-x = self.mouse-x;
                 root.pointer-y = self.mouse-y;
             }
@@ -3245,7 +3542,7 @@ export component AppWindow inherits Window {
                 if (e.button == PointerEventButton.middle || (e.button == PointerEventButton.left && Held.space)) {
                     self.panning = true;
                     root.pan-start(self.mouse-x, self.mouse-y);
-                } else if (e.button == PointerEventButton.right && self.mouse-x >= root.viewer-x && self.mouse-x < root.viewer-x + root.viewer-width && self.mouse-y >= root.viewer-y) {
+                } else if (e.button == PointerEventButton.right && self.mouse-x >= root.area-x && self.mouse-x < root.area-x + root.area-width && self.mouse-y >= root.viewer-y) {
                     // Around the photo: the viewer's menu.
                     root.open-viewer-menu(self.mouse-x, self.mouse-y);
                 } else if (e.button == PointerEventButton.left) {
@@ -3307,7 +3604,7 @@ export component AppWindow inherits Window {
     // The workspace's paper: right of the strip, under the title bar, beneath the graph and
     // the photo.
     if root.paper-shown: Rectangle {
-        x: min(root.viewer-x, root.width);
+        x: min(root.area-x, root.width);
         y: min(root.menu-height, root.height);
         width: root.width - self.x;
         height: root.height - self.y;
@@ -3324,21 +3621,26 @@ export component AppWindow inherits Window {
     // The viewer's background, when not the workspace's: under the graph (which passes over it
     // where there is no photo).
     if root.viewer-background != 0: Rectangle {
-        x: root.viewer-x;
+        x: root.area-x;
         y: root.viewer-y;
-        width: root.viewer-width;
+        width: root.area-width;
         height: root.viewer-height;
-        background: root.viewer-background == 1 ? #777777 : #000000;
+        background: Backgrounds.colour(root.viewer-background);
+        // (The whole graph is over the photo's place while a second input is being connected.)
+        opacity: root.wire-on ? 0 : 1;
+        animate opacity {
+            duration: 180ms;
+        }
     }
 
     // The graph: a layer under the photo, across the window (the divider clips the photo, not
-    // the graph: panned left, nodes pass behind the photo, seen around it), above the node
-    // area's bottom strip (never under the histogram and the status line). (The inner layer
-    // keeps window coordinates.) (Inside the window whatever its size, even before it has
-    // one: a clip outside the render target is a GPU validation error.)
+    // the graph: panned left, nodes pass behind the photo, seen around it), between the node
+    // area's histogram and its bottom strip (never under either). (The inner layer keeps
+    // window coordinates.) (Inside the window whatever its size, even before it has one: a
+    // clip outside the render target is a GPU validation error.)
     Rectangle {
         x: 0;
-        y: min(root.menu-height, root.height);
+        y: min(root.panel-top, root.height);
         width: root.width;
         height: max(0px, min(root.panel-bottom, root.height) - self.y);
         clip: true;
@@ -3348,14 +3650,15 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
 
-            // Wires, behind the cards, only where the graph isn't a straight line (a fork, a
-            // merge, a mask's): the main chain's solid, masks' dashed (both drawn as paths). A
+            // Wires, behind the cards, only where the graph isn't a straight line (a fork, both
+            // into a Blend or Switch, a mask's): the main chain's solid, masks' dashed (both drawn as paths). A
             // Path fits its viewbox inside its size less the stroke's width: half a stroke of
             // margin around keeps the scale exactly k.
             for w in root.wires: Path {
                 visible: w.drawn;
-                // Hidden while the cards slide (opening or closing a mask), shown once there.
-                opacity: root.cards-glide ? 0 : 1;
+                // Hidden while the cards slide (opening or closing a mask), shown once there. A
+                // second input's wire is faint while it is being connected to another node.
+                opacity: root.cards-glide ? 0 : root.wire-on && w.kind == 2 && w.target == root.wire-join ? 0.3 : 1;
                 animate opacity {
                     duration: root.cards-glide ? 0ms : 150ms;
                 }
@@ -3393,8 +3696,18 @@ export component AppWindow inherits Window {
                 y: self.cy - self.height / 2;
                 width: 40px * Theme.k;
                 height: 26px * Theme.k;
-                plus-touch := TouchArea {
-                    clicked => {
+                plus-touch := ConnectArea {
+                    drags: w.kind == 2;
+                    wire-begin(x, y) => {
+                        root.wire-begin(w.target, x, y);
+                    }
+                    wire-drag(x, y) => {
+                        root.wire-drag(x, y);
+                    }
+                    wire-drop => {
+                        root.wire-finish(true);
+                    }
+                    tap => {
                         let x = self.absolute-position.x + self.width / 2;
                         let y = self.absolute-position.y + self.height / 2;
                         if (w.kind == 3) {
@@ -3404,7 +3717,7 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                if (plus-touch.has-hover || zone.drop) && (w.drawn || w.mask): PlusCircle {
+                if (plus-touch.has-hover || zone.drop) && (w.drawn || w.mask) && !root.wire-on: PlusCircle {
                     hot: true;
                     mask: w.mask;
                 }
@@ -3435,7 +3748,8 @@ export component AppWindow inherits Window {
             }
 
             for c in root.cards: Card {
-                solid: root.paper-shown;
+                solid: root.paper-shown || root.viewer-background != 0;
+                offered: root.wire-on && !c.barred;
                 changed hovered => {
                     if (self.hovered) {
                         root.hover-card = c.id;
@@ -3452,7 +3766,7 @@ export component AppWindow inherits Window {
                     duration: root.cards-glide ? 200ms : 0ms;
                     easing: ease-in-out;
                 }
-                opacity: (c.mask || c.id == root.fresh-card) && root.cards-glide ? 0 : 1;
+                opacity: (c.mask || c.id == root.fresh-card) && root.cards-glide ? 0 : c.barred ? 0.35 : 1;
                 animate opacity {
                     duration: root.cards-glide ? 0ms : 150ms;
                 }
@@ -3486,6 +3800,7 @@ export component AppWindow inherits Window {
                     root.edit(c.id, key, v);
                 }
                 drag-start(key) => {
+                    keys.focus();
                     root.drag-start(c.id, key);
                 }
                 drag-end => {
@@ -3621,28 +3936,64 @@ export component AppWindow inherits Window {
             }
 
             // Sockets: flat contact strips on the cards' edges (image light grey, mask orange). A
-            // Merge's side input is clicked to choose its mask; it shows only with one, or while
-            // the Merge is hovered or selected.
-            for s in root.sockets: Rectangle {
+            // Blend's or Switch's two inputs always show: clicked, they offer a node to put
+            // there; the second, dragged, connects to another node. A Merge's side input is clicked to
+            // choose its mask; it shows only with one, or while the Merge is hovered or
+            // selected.
+            for s in root.sockets: socket := Rectangle {
+                private property <bool> hot: socket-touch.has-hover && !root.wire-on;
                 opacity: root.cards-glide ? 0 : 1;
                 animate opacity {
                     duration: root.cards-glide ? 0ms : 150ms;
                 }
                 x: root.canvas-x + s.x * Theme.k * 1px - self.width / 2;
                 y: root.canvas-y + s.y * Theme.k * 1px - self.height / 2;
-                width: 16px * Theme.k;
-                height: 12px * Theme.k;
-                if s.kind == 0 || s.has || s.selected || root.hover-card == s.node || socket-touch.has-hover: Rectangle {
-                    y: (parent.height - self.height) / 2;
-                    height: 2px;
-                    border-radius: 1px;
-                    background: socket-touch.has-hover ? Theme.teal : s.mask ? Theme.socket-mask : Theme.socket-image;
+                width: (s.kind == 1 ? 34px : 16px) * Theme.k;
+                height: (s.kind == 1 ? 16px : 12px) * Theme.k;
+                if s.has || s.selected || root.hover-card == s.node || socket.hot: Rectangle {
+                    width: 16px * Theme.k;
+                    height: socket.hot && s.kind != 2 ? 4px : 2px;
+                    border-radius: self.height / 2;
+                    background: socket.hot ? Theme.teal : s.mask ? Theme.socket-mask : Theme.socket-image;
                 }
-                socket-touch := TouchArea {
-                    enabled: s.kind != 0;
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.open-mask-menu(s.node, true, s.has, self.absolute-position.x + self.width, self.absolute-position.y + self.height);
+                socket-touch := ConnectArea {
+                    drags: s.kind == 1;
+                    mouse-cursor: s.kind == 1 ? MouseCursor.grab : MouseCursor.pointer;
+                    changed has-hover => {
+                        if (!self.has-hover) {
+                            root.tip-on = false;
+                            root.tip-sans = false;
+                        }
+                    }
+                    wire-begin(x, y) => {
+                        root.wire-begin(s.node, x, y);
+                    }
+                    wire-drag(x, y) => {
+                        root.wire-drag(x, y);
+                    }
+                    wire-drop => {
+                        root.wire-finish(true);
+                    }
+                    tap => {
+                        root.tip-on = false;
+                        if (s.kind == 3) {
+                            root.open-add-menu(1, s.node, s.from, false, false, self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2);
+                        } else if (s.kind == 1) {
+                            root.open-add-menu(2, s.node, -1, false, false, self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2);
+                        } else {
+                            root.open-mask-menu(s.node, true, s.has, self.absolute-position.x + self.width, self.absolute-position.y + self.height);
+                        }
+                    }
+                }
+                Timer {
+                    interval: 550ms;
+                    running: s.kind == 1 && socket.hot && !socket-touch.pressed && !root.tip-on;
+                    triggered => {
+                        root.tip-text = "Drag to the node it should read; click to add a node";
+                        root.tip-sans = true;
+                        root.tip-x = socket-touch.absolute-position.x + socket-touch.mouse-x;
+                        root.tip-y = socket-touch.absolute-position.y + socket-touch.mouse-y;
+                        root.tip-on = true;
                     }
                 }
             }
@@ -3888,12 +4239,12 @@ export component AppWindow inherits Window {
                 private property <length> unit: Theme.k * 1px;
                 private property <length> sx0: root.canvas-x + c.x0 * self.unit;
                 private property <length> sx1: root.canvas-x + c.x1 * self.unit;
-                private property <length> seen-left: root.has-photo ? clamp(root.viewer-x + root.rect-x + root.rect-w, root.viewer-x, root.panel-x) : root.panel-x;
+                private property <length> seen-left: root.has-photo && !root.beside ? clamp(root.viewer-x + root.rect-x + root.rect-w, root.viewer-x, root.panel-x) : root.panel-x;
                 private property <bool> right: self.sx0 > root.width - 40px;
                 private property <bool> left: !self.right && self.sx1 < self.seen-left + 40px;
                 private property <bool> hot: tab-touch.has-hover;
-                private property <length> top: root.menu-height + root.crumb-h + 6px;
-                visible: (self.right || self.left) && root.width > 0px;
+                private property <length> top: root.panel-top + root.crumb-h + 6px;
+                visible: (self.right || self.left) && root.width > 0px && !root.wire-on;
                 // At rest within the cards' margin, flush with the edge; hovered, wide enough
                 // for the name.
                 height: 28px;
@@ -3938,6 +4289,51 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // A second input being connected: the node it would read, outlined, and the wire from
+            // that node's output (or the pointer) into the input.
+            for c in root.cards: Rectangle {
+                visible: root.wire-on && root.wire-to == c.id;
+                x: root.canvas-x + c.x * Theme.k * 1px - 3px;
+                y: root.canvas-y + c.y * Theme.k * 1px - 3px;
+                width: c.w * Theme.k * 1px + 6px;
+                height: c.h * Theme.k * 1px + 6px;
+                border-radius: 4px;
+                border-width: 2px;
+                border-color: Theme.teal-border;
+                background: Theme.teal-wash;
+            }
+            if root.wire-on: new-wire := Rectangle {
+                private property <length> x0: root.wire-to >= 0 ? root.canvas-x + root.wire-x1 * Theme.k * 1px : root.wire-px;
+                private property <length> y0: root.wire-to >= 0 ? root.canvas-y + root.wire-y1 * Theme.k * 1px : root.wire-py;
+                private property <length> x1: root.canvas-x + root.wire-x0 * Theme.k * 1px;
+                private property <length> y1: root.canvas-y + root.wire-y0 * Theme.k * 1px;
+                private property <length> bend: clamp(abs(self.y1 - self.y0) / 2, 18px, 90px);
+                Path {
+                    x: 0;
+                    y: 0;
+                    width: root.width;
+                    height: root.height;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: root.width / 1px;
+                    viewbox-height: root.height / 1px;
+                    stroke: root.wire-to >= 0 ? Theme.teal-border : Theme.text-2;
+                    stroke-width: 2px;
+                    commands: "M " + parent.x0 / 1px + " " + parent.y0 / 1px
+                        + " C " + parent.x0 / 1px + " " + (parent.y0 + parent.bend) / 1px
+                        + " " + parent.x1 / 1px + " " + (parent.y1 - parent.bend) / 1px
+                        + " " + parent.x1 / 1px + " " + parent.y1 / 1px;
+                }
+                for end in [{ x: new-wire.x0, y: new-wire.y0 }, { x: new-wire.x1, y: new-wire.y1 }]: Rectangle {
+                    x: end.x - self.width / 2;
+                    y: end.y - self.height / 2;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: root.wire-to >= 0 ? Theme.teal-border : Theme.text-2;
+                }
+            }
+
             // The selecting rectangle.
             if root.band-on: Rectangle {
                 x: min(root.band-x0, root.band-x1);
@@ -3952,19 +4348,19 @@ export component AppWindow inherits Window {
     }
 
     // Fades where the graph goes on past the node area's top (28 px, nearly solid for its first
-    // quarter, so a card cut by the title bar fades out rather than ends on a hard edge) or its
+    // quarter, so a card cut by the histogram fades out rather than ends on a hard edge) or its
     // bottom strip (24 px), only while it scrolls; and the scroll thumb, 3 px, at the window's
     // edge. On the paper, fades into the paper (`PaperFade`, on whole device pixels).
     if root.scroll-range > 0 && root.scrolled > 0.5px && !root.paper-shown: Rectangle {
         x: root.panel-x;
-        y: root.menu-height + root.crumb-h;
+        y: root.panel-top + root.crumb-h;
         width: root.node-column;
         height: 28px;
         background: @linear-gradient(180deg, Theme.bg 0%, Theme.bg.with-alpha(0.9) 25%, Theme.bg.with-alpha(0) 100%);
     }
     if root.scroll-range > 0 && root.scrolled > 0.5px && root.paper-shown: PaperFade {
         x: root.panel-x;
-        y: round((root.menu-height + root.crumb-h) / 1phx) * 1phx;
+        y: round((root.panel-top + root.crumb-h) / 1phx) * 1phx;
         width: root.node-column;
         height: 28px;
         paper: root.paper;
@@ -3985,21 +4381,21 @@ export component AppWindow inherits Window {
         paper: root.paper;
     }
     if root.scroll-range > 0: Rectangle {
-        private property <length> track: root.panel-bottom - root.menu-height - 8px;
-        private property <float> shown: (root.panel-bottom - root.menu-height) / (root.panel-bottom - root.menu-height + root.scroll-range);
+        private property <length> track: root.panel-bottom - root.panel-top - 8px;
+        private property <float> shown: (root.panel-bottom - root.panel-top) / (root.panel-bottom - root.panel-top + root.scroll-range);
         x: root.width - 3px - 2px;
-        y: root.menu-height + 4px + (self.track - self.height) * clamp(root.scrolled / root.scroll-range, 0, 1);
+        y: root.panel-top + 4px + (self.track - self.height) * clamp(root.scrolled / root.scroll-range, 0, 1);
         width: 3px;
         height: max(24px, self.track * self.shown);
         border-radius: 1.5px;
         background: Theme.node-border;
     }
 
-    // Mask focus: the breadcrumb at the node area's top, "← Clarity · Sky mask" (the node the
+    // Mask focus: the breadcrumb at the graph's top, "← Clarity · Sky mask" (the node the
     // mask was opened from, the mask), Esc at its right. A click (or Esc) goes back.
     if root.crumb-h > 0.5px: Rectangle {
         x: root.panel-x;
-        y: root.menu-height;
+        y: root.panel-top;
         width: root.node-column;
         height: root.crumb-h;
         background: Theme.bg;
@@ -4075,6 +4471,159 @@ export component AppWindow inherits Window {
         }
     }
 
+    // ── The node area's top band and bottom strip ───────────────────────────────────────
+    // The viewed image's histogram, as wide as the nodes and in line with them: no box, a faint filled
+    // curve standing on a hairline. (A Path fits its viewbox inside its size less the stroke's
+    // width: half a stroke of margin around keeps the scale.)
+    if root.hist-open > 0: Rectangle {
+        x: root.canvas-home-x;
+        y: min(root.menu-height, root.height);
+        width: root.column-w;
+        height: max(0px, min(root.hist-h * root.hist-open, root.height - self.y));
+        clip: true;
+        // It goes up behind the title bar as it closes.
+        Rectangle {
+            y: parent.height - self.height;
+            width: parent.width;
+            height: root.hist-h;
+            if root.histogram.line != "": Rectangle {
+                HistogramFill {
+                    shape: root.histogram.grey;
+                    fill: #DFE1E526;
+                }
+                HistogramFill {
+                    shape: root.histogram.red;
+                    fill: #E0484866;
+                }
+                HistogramFill {
+                    shape: root.histogram.green;
+                    fill: #45B85C59;
+                }
+                HistogramFill {
+                    shape: root.histogram.blue;
+                    fill: #4A7DF080;
+                }
+                HistogramFill {
+                    shape: root.histogram.yellow;
+                    fill: #D6BE4A4D;
+                }
+                HistogramFill {
+                    shape: root.histogram.cyan;
+                    fill: #45BFC44D;
+                }
+                HistogramFill {
+                    shape: root.histogram.magenta;
+                    fill: #CC5BC24D;
+                }
+                Path {
+                    x: -0.5px;
+                    y: -0.5px;
+                    width: parent.width + 1px;
+                    height: parent.height + 1px;
+                    viewbox-width: 256;
+                    viewbox-height: 76;
+                    commands: root.histogram.line;
+                    stroke: #DFE1E566;
+                    stroke-width: 1px;
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+            // The clipping buttons, in the corners as in Lightroom: shadows left, highlights
+            // right. The triangle lights blue or red when the viewed image clips there; over
+            // it, the photo shows where; a click keeps that on (outlined), or turns it off.
+            for left in [true, false]: clip-button := Rectangle {
+                private property <bool> lit: left ? root.clipped-shadows : root.clipped-highlights;
+                private property <bool> on: left ? root.clip-shadows : root.clip-highlights;
+                x: left ? 8px : parent.width - self.width - 8px;
+                y: 8px;
+                width: 22px;
+                height: 20px;
+                border-radius: 4px;
+                border-width: self.on || clip-touch.has-hover ? 1px : 0px;
+                border-color: self.on ? Theme.text : Theme.node-border;
+                background: self.on || clip-touch.has-hover ? Theme.surface : #1D202199;
+                Path {
+                    width: 11px;
+                    height: 9px;
+                    viewbox-width: 11;
+                    viewbox-height: 9;
+                    commands: "M5.5 0L11 9L0 9z";
+                    fill: clip-button.lit ? (left ? #4C88F5 : #EE5145) : clip-touch.has-hover ? Theme.text-3 : #7D858880;
+                }
+                clip-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    changed has-hover => {
+                        root.peek-clipping(!self.has-hover ? 0 : left ? 1 : 2);
+                        if (!self.has-hover) {
+                            root.tip-on = false;
+                            root.tip-sans = false;
+                        }
+                    }
+                    clicked => {
+                        if (left) {
+                            root.clip-shadows = !root.clip-shadows;
+                        } else {
+                            root.clip-highlights = !root.clip-highlights;
+                        }
+                        // Turned off, it goes at once, though the pointer is still here.
+                        root.clip-peek = 0;
+                        root.clip-changed();
+                        root.tip-on = false;
+                        keys.focus();
+                    }
+                }
+                Timer {
+                    interval: 550ms;
+                    running: clip-touch.has-hover && root.clip-peek != 0 && !root.tip-on;
+                    triggered => {
+                        root.tip-text = left ? "Crushed shadows, in blue on the photo (J: both)" : "Clipped highlights, in red on the photo (J: both)";
+                        root.tip-sans = true;
+                        root.tip-x = clip-touch.absolute-position.x + clip-touch.mouse-x;
+                        root.tip-y = clip-touch.absolute-position.y + clip-touch.mouse-y;
+                        root.tip-on = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // The status line (the photo's name, what the viewer shows, the zoom), right-aligned,
+    // in line with the nodes.
+    Text {
+        x: root.canvas-home-x;
+        y: root.height - self.height - 12px;
+        width: root.column-w;
+        horizontal-alignment: right;
+        overflow: elide;
+        text: root.status;
+        font-size: 11px;
+        font-family: "IBM Plex Mono";
+        color: Theme.text-4;
+    }
+
+    // Full screen: everything below hidden, black unless a background was chosen. (What is
+    // above the photo hides itself.)
+    if root.photo-only: Rectangle {
+        background: root.viewer-background == 0 ? #000000 : Backgrounds.colour(root.viewer-background);
+        TouchArea {
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    keys.focus();
+                }
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                    root.open-viewer-menu(self.mouse-x, self.mouse-y);
+                }
+            }
+            scroll-event(e) => {
+                accept
+            }
+        }
+    }
+
     // ── Photo layer (above the canvas) ──────────────────────────────────────────────────
     // The engine's texture covers the viewer, transparent outside the photo: the graph shows
     // around the photo, never through it.
@@ -4086,12 +4635,101 @@ export component AppWindow inherits Window {
         source: root.photo;
         image-fit: fill;
         visible: root.has-photo && !root.show-placeholder;
+        // (While a second input is being connected, the graph has its place.)
+        opacity: root.wire-on ? 0 : 1;
+        animate opacity {
+            duration: 180ms;
+        }
+    }
+
+    // Side by side: the other photo in its half, a line between the two. It is moved and zoomed
+    // like the open one (and that with it); a click opens it.
+    if root.beside && !root.wire-on: Rectangle {
+        x: root.other-x;
+        y: root.viewer-y;
+        width: root.viewer-width;
+        height: root.viewer-height;
+        clip: true;
+        if root.other-ready: Image {
+            x: root.other-photo-x - root.other-x;
+            y: root.other-photo-y - root.viewer-y;
+            width: root.other-photo-width;
+            height: root.other-photo-height;
+            source: root.other-photo;
+            image-fit: fill;
+        }
+        if !root.other-ready: Image {
+            x: 16px;
+            y: 16px;
+            width: parent.width - 32px;
+            height: parent.height - 16px - (root.photo-only ? 16px : root.toolbar-room);
+            source: root.other-placeholder;
+            image-fit: contain;
+        }
+        TouchArea {
+            private property <length> press-x;
+            private property <length> press-y;
+            private property <length> last-x;
+            private property <length> last-y;
+            private property <bool> panning;
+            private property <bool> middle;
+            mouse-cursor: self.middle || (self.panning && root.zoomed) ? MouseCursor.grabbing : MouseCursor.pointer;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.move) {
+                    root.pointer-in-viewer = true;
+                    root.pointer-x = self.absolute-position.x + self.mouse-x;
+                    root.pointer-y = self.absolute-position.y + self.mouse-y;
+                } else if (e.kind == PointerEventKind.down) {
+                    keys.focus();
+                    self.press-x = self.mouse-x;
+                    self.press-y = self.mouse-y;
+                    self.last-x = self.mouse-x;
+                    self.last-y = self.mouse-y;
+                    self.panning = false;
+                    if (e.button == PointerEventButton.middle) {
+                        self.middle = true;
+                    } else if (e.button == PointerEventButton.right) {
+                        root.open-viewer-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && !self.panning && !self.middle) {
+                        root.compare-show(-1);
+                    }
+                    self.panning = false;
+                    self.middle = false;
+                }
+            }
+            moved => {
+                if (!self.panning && abs(self.mouse-x - self.press-x) + abs(self.mouse-y - self.press-y) > 4px) {
+                    self.panning = true;
+                }
+                if (self.middle || (self.panning && root.zoomed)) {
+                    root.viewer-pan(self.mouse-x - self.last-x, self.mouse-y - self.last-y);
+                }
+                self.last-x = self.mouse-x;
+                self.last-y = self.mouse-y;
+            }
+            scroll-event(e) => {
+                if (e.delta-y == 0px) {
+                    return reject;
+                }
+                root.viewer-scroll(self.mouse-x, self.mouse-y, e.delta-y / 1px);
+                accept
+            }
+        }
+    }
+    if root.beside && !root.wire-on: Rectangle {
+        x: root.area-x + root.half-width;
+        y: root.viewer-y;
+        width: 2px;
+        height: root.viewer-height;
+        background: root.viewer-background != 0 ? Backgrounds.colour(root.viewer-background) : root.photo-only ? #000000 : Theme.bg;
     }
 
     // Composition guides over the image, only its visible part: a light line over a faint dark
     // one, so they show on bright and dark areas alike. (A Path fits its viewbox inside its size
     // less the stroke: half a stroke of margin around keeps the scale exact.)
-    if root.has-photo && !root.show-placeholder && root.guide-lines != "": Rectangle {
+    if root.has-photo && !root.show-placeholder && !root.wire-on && root.guide-lines != "": Rectangle {
         x: root.viewer-x + root.rect-x;
         y: root.viewer-y + root.rect-y;
         width: root.rect-w;
@@ -4121,11 +4759,11 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.has-photo && root.show-placeholder: Image {
+    if root.has-photo && root.show-placeholder && !root.wire-on: Image {
         x: root.viewer-x + 16px;
         y: root.viewer-y + 16px;
         width: root.viewer-width - 32px;
-        height: root.viewer-height - 16px - root.toolbar-room;
+        height: root.viewer-height - 16px - (root.photo-only ? 16px : root.toolbar-room);
         source: root.placeholder;
         image-fit: contain;
     }
@@ -4137,7 +4775,7 @@ export component AppWindow inherits Window {
         height: root.viewer-height;
         text: "Drop photos or folders here";
         font-size: 13px;
-        color: Theme.text-3;
+        color: Backgrounds.light(root.viewer-background) ? #2A2E2F : Theme.text-3;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -4324,7 +4962,7 @@ export component AppWindow inherits Window {
         }
         0
     }
-    if root.crop-on: Rectangle {
+    if root.crop-on && !root.wire-on: Rectangle {
         x: root.viewer-x;
         y: root.viewer-y;
         width: root.viewer-width;
@@ -4414,7 +5052,7 @@ export component AppWindow inherits Window {
     }
 
     // ── The split compare: the divider (drag it), "Before" and "After" over each side ─────
-    if root.split-on && root.has-photo && !root.show-placeholder && !root.before-on && !root.crop-on: Rectangle {
+    if root.split-on && root.has-photo && !root.show-placeholder && !root.before-on && !root.crop-on && !root.wire-on: Rectangle {
         private property <length> at: root.viewer-x + root.split-at * root.viewer-width;
         x: root.viewer-x;
         y: root.viewer-y;
@@ -4472,7 +5110,7 @@ export component AppWindow inherits Window {
     }
 
     // ── Drawing a mask: its outline, handles and points, or the brush ───────────────────
-    if root.draw-mode == 1 && root.draw-path != "": Path {
+    if root.draw-mode == 1 && root.draw-path != "" && !root.wire-on: Path {
         x: root.viewer-x;
         y: root.viewer-y;
         width: root.viewer-width;
@@ -4487,6 +5125,7 @@ export component AppWindow inherits Window {
         stroke-width: 1px;
     }
     for point in root.draw-points: Rectangle {
+        visible: !root.wire-on;
         x: root.viewer-x + point.x - self.width / 2;
         y: root.viewer-y + point.y - self.height / 2;
         width: point.handle ? 7px : 8px;
@@ -4521,7 +5160,7 @@ export component AppWindow inherits Window {
         y: root.loupe-y;
         width: root.loupe-size;
         height: root.loupe-size;
-        opacity: root.loupe-shown ? 1 : 0;
+        opacity: root.loupe-shown && !root.wire-on ? 1 : 0;
         animate opacity {
             duration: 120ms;
             easing: ease-out;
@@ -4610,6 +5249,7 @@ export component AppWindow inherits Window {
 
     // ── Filmstrip ───────────────────────────────────────────────────────────────────────
     strip := PhotoStrip {
+        visible: !root.photo-only;
         x: 0;
         y: root.menu-height;
         width: root.strip-width;
@@ -4641,7 +5281,7 @@ export component AppWindow inherits Window {
             root.tip-sans = false;
         }
     }
-    if !root.drawer-open: DrawerTab {
+    if !root.drawer-open && !root.photo-only: DrawerTab {
         x: root.strip-width - 1px;
         y: root.menu-height + (root.height - root.menu-height - self.height) / 2;
         clicked => {
@@ -4655,11 +5295,11 @@ export component AppWindow inherits Window {
     // The pointer (window coordinates), for the toolbar's fading.
     in-out property <length> pointer-x;
     in-out property <length> pointer-y;
-    private property <length> bar-x: root.viewer-x + (root.viewer-width - toolbar.width) / 2;
+    private property <length> bar-x: root.area-x + (root.area-width - toolbar.width) / 2;
     private property <length> bar-y: root.height - 16px - toolbar.height;
     private property <bool> bar-over-photo: root.zoomed
-        && root.viewer-x + root.rect-x < root.bar-x + toolbar.width && root.bar-x < root.viewer-x + root.rect-x + root.rect-w
-        && root.viewer-y + root.rect-y < root.bar-y + toolbar.height && root.bar-y < root.viewer-y + root.rect-y + root.rect-h;
+        && (root.beside || (root.viewer-x + root.rect-x < root.bar-x + toolbar.width && root.bar-x < root.viewer-x + root.rect-x + root.rect-w
+        && root.viewer-y + root.rect-y < root.bar-y + toolbar.height && root.bar-y < root.viewer-y + root.rect-y + root.rect-h));
     private property <bool> pointer-near-bar: root.pointer-x > root.bar-x - 48px && root.pointer-x < root.bar-x + toolbar.width + 48px
         && root.pointer-y > root.bar-y - 48px && root.pointer-y < root.bar-y + toolbar.height + 24px;
     in-out property <bool> histogram-on: true;
@@ -4668,10 +5308,68 @@ export component AppWindow inherits Window {
     in property <string> zoom-text;
     // The toolbar's zoom menu: 0 fit, 1 100%, 2 200%.
     callback zoom-to(int);
+    // Side by side: which photo is which, in the bottom corners, level with the toolbar; the
+    // open one's letter teal.
+    for photo[i] in [root.pair-a, root.pair-b]: Rectangle {
+        private property <bool> open: root.pair-open == i;
+        visible: root.beside && !root.wire-on && (i == 1 || root.message == "");
+        x: i == 0 ? root.area-x + 14px : root.area-x + root.area-width - self.width - 14px;
+        y: root.height - 16px - 16px - self.height / 2;
+        width: min(pair-label.preferred-width, max(40px, (root.area-width - (root.photo-only ? 0px : toolbar.width)) / 2 - 28px));
+        height: 24px;
+        border-radius: 5px;
+        clip: true;
+        background: #1D2021CC;
+        pair-label := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 9px;
+            spacing: 7px;
+            Text {
+                text: i == 0 ? "A" : "B";
+                font-size: 11.5px;
+                font-weight: 600;
+                color: open ? Theme.teal-light : Theme.text-2;
+                vertical-alignment: center;
+            }
+            Text {
+                text: photo.name;
+                font-size: 11px;
+                font-family: "IBM Plex Mono";
+                color: open ? Theme.text : Theme.text-2;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if photo.rating > 0: VerticalLayout {
+                alignment: center;
+                Stars {
+                    rating: photo.rating;
+                }
+            }
+            if photo.flag != 0: Text {
+                text: photo.flag > 0 ? "Picked" : "Rejected";
+                font-size: 10.5px;
+                color: Theme.text-3;
+                vertical-alignment: center;
+            }
+        }
+    }
     toolbar := PhotoToolbar {
+        pair: root.pair;
+        name-a: root.pair-a.name;
+        name-b: root.pair-b.name;
+        pair-open: root.pair-open;
+        beside: root.beside;
+        compare-show(which) => {
+            root.compare-show(which);
+            keys.focus();
+        }
+        compare-beside => {
+            root.compare-beside();
+            keys.focus();
+        }
         x: root.bar-x;
         y: root.bar-y;
-        visible: root.has-photo && root.viewer-width > self.width + 16px;
+        visible: root.has-photo && !root.photo-only && !root.wire-on && root.area-width > self.width + 16px;
         guides-on: root.guides != 0;
         clip-on: root.clip-highlights || root.clip-shadows;
         histogram-on: root.histogram-on;
@@ -4679,7 +5377,7 @@ export component AppWindow inherits Window {
         before-on: root.before-on;
         zoom-text: root.zoom-text;
         faded: root.bar-over-photo && !root.pointer-near-bar;
-        solid: root.paper-shown && !root.bar-over-photo;
+        solid: !root.bar-over-photo;
         guides => {
             root.cycle-guides();
             keys.focus();
@@ -4713,6 +5411,7 @@ export component AppWindow inherits Window {
     // frame, the menus alone. Its empty part moves the window (once dragged; a double-click
     // maximises or restores).
     Rectangle {
+        visible: !root.photo-only;
         x: 0;
         y: 0;
         width: root.width;
@@ -4861,8 +5560,8 @@ export component AppWindow inherits Window {
 
     // ── Presets: the picker in the node column, a preset previewed on the photo ──────────
     private property <length> picker-x: root.canvas-home-x;
-    private property <length> picker-w: root.node-column - 2 * root.column-margin * Theme.rest;
-    // It ends above the panel's bottom strip (the histogram and status line stay), and is at
+    private property <length> picker-w: root.column-w;
+    // It ends above the panel's bottom strip (the status line stays), and is at
     // least 260 px tall: lower than that, it starts higher.
     private property <length> picker-y: min(root.picker-top, root.panel-bottom - 270px);
     // The line above the top bar's list: what the photo shows.
@@ -4881,6 +5580,24 @@ export component AppWindow inherits Window {
             font-family: "IBM Plex Mono";
             font-size: 12px;
             color: Theme.teal-light;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    // What letting go of the second input's wire does.
+    if root.wire-on: Rectangle {
+        x: root.area-x + (root.area-width - self.width) / 2;
+        y: root.height - self.height - 16px;
+        width: wire-label.preferred-width + 28px;
+        height: 26px;
+        border-radius: 13px;
+        border-width: 1px;
+        border-color: root.wire-to >= 0 ? Theme.teal-strong : Theme.line;
+        background: #1D2021E6;
+        wire-label := Text {
+            text: root.wire-tip + (root.wire-to >= 0 ? "" : "  \u{00b7}  Esc cancels");
+            font-size: 12px;
+            color: root.wire-to >= 0 ? Theme.teal-light : Theme.text-2;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -5218,8 +5935,31 @@ export component AppWindow inherits Window {
                     }
                 }
                 MenuItem {
-                    text: "Fit Photo";
+                    text: "Compare side by side";
+                    shortcut: "C";
+                    ticks: true;
+                    checked: root.beside;
+                    enabled: root.pair;
+                    clicked => {
+                        view-menu.close();
+                        root.compare-beside();
+                        keys.focus();
+                    }
+                }
+                MenuItem {
+                    text: "Full Screen";
                     shortcut: "F";
+                    ticks: true;
+                    enabled: root.has-photo;
+                    clicked => {
+                        view-menu.close();
+                        root.toggle-full();
+                        keys.focus();
+                    }
+                }
+                MenuItem {
+                    text: "Fit Photo";
+                    shortcut: "Shift+F";
                     ticks: true;
                     enabled: root.has-photo;
                     clicked => {
@@ -5230,7 +5970,7 @@ export component AppWindow inherits Window {
                 }
                 MenuItem {
                     text: "Frame Nodes";
-                    shortcut: "F";
+                    shortcut: "Shift+F";
                     ticks: true;
                     clicked => {
                         view-menu.close();
@@ -5239,37 +5979,15 @@ export component AppWindow inherits Window {
                     }
                 }
                 MenuSeparator { }
-                MenuItem {
-                    text: "Background: Default";
-                    ticks: true;
-                    checked: root.viewer-background == 0;
-                    clicked => {
+                BackgroundItems {
+                    current: root.viewer-background;
+                    chosen(choice) => {
                         view-menu.close();
-                        root.set-viewer-background(0);
+                        root.set-viewer-background(choice);
                         keys.focus();
                     }
                 }
-                MenuItem {
-                    text: "Background: Mid grey";
-                    ticks: true;
-                    checked: root.viewer-background == 1;
-                    clicked => {
-                        view-menu.close();
-                        root.set-viewer-background(1);
-                        keys.focus();
-                    }
-                }
-                MenuItem {
-                    text: "Background: Black";
-                    ticks: true;
-                    checked: root.viewer-background == 2;
-                    clicked => {
-                        view-menu.close();
-                        root.set-viewer-background(2);
-                        keys.focus();
-                    }
-                }
-                // The paper: ticked while shown; with a mid grey or black background, greyed
+                // The paper: ticked while shown; with another background, greyed
                 // (the choice kept for the workspace's grey).
                 MenuItem {
                     text: "Paper texture";
@@ -5411,33 +6129,11 @@ export component AppWindow inherits Window {
         MenuPanel {
             VerticalLayout {
                 padding: 4px;
-                MenuItem {
-                    text: "Background: Default";
-                    ticks: true;
-                    checked: root.viewer-background == 0;
-                    clicked => {
+                BackgroundItems {
+                    current: root.viewer-background;
+                    chosen(choice) => {
                         viewer-menu.close();
-                        root.set-viewer-background(0);
-                        keys.focus();
-                    }
-                }
-                MenuItem {
-                    text: "Background: Mid grey";
-                    ticks: true;
-                    checked: root.viewer-background == 1;
-                    clicked => {
-                        viewer-menu.close();
-                        root.set-viewer-background(1);
-                        keys.focus();
-                    }
-                }
-                MenuItem {
-                    text: "Background: Black";
-                    ticks: true;
-                    checked: root.viewer-background == 2;
-                    clicked => {
-                        viewer-menu.close();
-                        root.set-viewer-background(2);
+                        root.set-viewer-background(choice);
                         keys.focus();
                     }
                 }
@@ -5566,7 +6262,7 @@ export component AppWindow inherits Window {
     // The divider between the photo and the node area: invisible, a resize cursor over it.
     // Dragging it makes the node area wider or narrower (remembered); a double-click puts it
     // back to the default.
-    if root.has-photo: TouchArea {
+    if root.has-photo && !root.photo-only: TouchArea {
         private property <length> grab;
         x: root.width - root.node-column - 4px;
         y: root.menu-height;
@@ -5582,7 +6278,7 @@ export component AppWindow inherits Window {
         }
         moved => {
             if (self.pressed) {
-                root.node-column-width = clamp(root.width - (self.absolute-position.x + self.mouse-x + self.grab), 300px, root.node-column-max);
+                root.node-column-width = clamp(root.width - (self.absolute-position.x + self.mouse-x + self.grab), root.node-column-min, root.node-column-max);
             }
         }
         double-clicked => {
@@ -5592,97 +6288,14 @@ export component AppWindow inherits Window {
     }
 
     Text {
-        x: root.viewer-x + 12px;
+        x: root.area-x + 12px;
         y: root.height - self.height - 8px;
-        width: root.viewer-width - 24px;
+        width: root.area-width - 24px;
         text: root.message;
         font-size: 11px;
-        // Over the viewer: dark on mid grey.
-        color: root.viewer-background == 1 ? #2A2E2F : Theme.text-3;
+        // Over the viewer: dark on a light background.
+        color: Backgrounds.light(root.viewer-background) ? #2A2E2F : Theme.text-3;
         overflow: elide;
-    }
-
-    // The node area's bottom strip: the histogram over the status line (the photo's name, what
-    // the viewer shows, the zoom), right-aligned, within the area's width.
-    private property <length> hist-w: max(0px, min(256px * 0.7, root.node-column - 24px));
-    private property <length> hist-h: root.hist-w * 64 / 256;
-    Text {
-        x: root.panel-x + 12px;
-        y: root.height - self.height - 12px;
-        width: root.node-column - 24px;
-        horizontal-alignment: right;
-        overflow: elide;
-        text: root.status;
-        font-size: 11px;
-        font-family: "IBM Plex Mono";
-        color: Theme.text-4;
-    }
-
-    // The viewed image's histogram: no frame, a faint filled curve above the label.
-    if root.has-photo && root.histogram-on && root.histogram-fill != "": Path {
-        x: root.width - 12px - self.width;
-        y: root.height - 32px - self.height;
-        width: root.hist-w;
-        height: root.hist-h;
-        viewbox-width: 256;
-        viewbox-height: 64;
-        commands: root.histogram-fill;
-        fill: #DFE1E529;
-    }
-    if root.has-photo && root.histogram-on && root.histogram-line != "": Path {
-        x: root.width - 12px - self.width;
-        y: root.height - 32px - self.height;
-        width: root.hist-w;
-        height: root.hist-h;
-        viewbox-width: 256;
-        viewbox-height: 64;
-        commands: root.histogram-line;
-        stroke: #DFE1E559;
-        stroke-width: 1px;
-    }
-
-    // The histogram's clipping triangles (Lightroom's): shadows top-left, highlights top-right;
-    // lit blue / red when the viewed image clips there; a click toggles that half of the
-    // clipping warning (outlined while it is on).
-    // 6.3 px (a click target of 13 px around each).
-    for t in [
-        { left: true, path: "M 0 0 L 9 0 L 0 9 Z" },
-        { left: false, path: "M 0 0 L 9 0 L 9 9 Z" },
-    ]: Rectangle {
-        // Shadows top-left, highlights top-right.
-        private property <bool> lit: t.left ? root.clipped-shadows : root.clipped-highlights;
-        private property <bool> on: t.left ? root.clip-shadows : root.clip-highlights;
-        private property <length> side: 6.3px;
-        private property <length> pad: 3.5px;
-        visible: root.has-photo && root.histogram-on && root.histogram-fill != "";
-        x: t.left ? root.width - 12px - root.hist-w - self.pad : root.width - 12px - self.side - self.pad;
-        y: root.height - 32px - root.hist-h - self.pad;
-        width: self.side + 2 * self.pad;
-        height: self.width;
-        Path {
-            x: parent.pad;
-            y: parent.pad;
-            width: parent.side;
-            height: parent.side;
-            viewbox-width: 9;
-            viewbox-height: 9;
-            commands: t.path;
-            fill: !parent.lit ? #7D858859 : t.left ? #3D7BF0 : #E5483B;
-            stroke: parent.on ? Theme.text : transparent;
-            stroke-width: 1px;
-        }
-        TouchArea {
-            mouse-cursor: MouseCursor.pointer;
-            clicked => {
-                if (t.left) {
-                    root.clip-shadows = !root.clip-shadows;
-                } else {
-                    root.clip-highlights = !root.clip-highlights;
-                }
-                root.clip-changed();
-                keys.focus();
-            }
-        }
     }
 
     // ── The organising drawer ───────────────────────────────────────────────────────────

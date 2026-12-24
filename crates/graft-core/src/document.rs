@@ -114,6 +114,12 @@ pub enum Command {
         after: NodeId,
         second: NodeId,
     },
+    /// Connects Blend or Switch `id`'s second input to image node `second` (any that doesn't
+    /// read it): what it read before keeps its open end.
+    Connect {
+        id: NodeId,
+        second: NodeId,
+    },
     /// Inserts a node on Blend `blend`'s second input.
     InsertOnSecond {
         blend: NodeId,
@@ -247,6 +253,7 @@ impl Command {
             Command::StartBranch { .. } | Command::CopyBranch { .. } => "Branch".into(),
             Command::AddBlend { .. } => "Merge branch".into(),
             Command::AddSwitch { .. } => "Add Switch".into(),
+            Command::Connect { id, second } => format!("Connect {} to {}", name(id), name(second)),
             Command::SetPreset { id, link } => {
                 let old = graph.node(*id).and_then(|n| n.preset.as_ref());
                 match old {
@@ -360,6 +367,13 @@ impl Command {
                     return Err(bad("not a Preset node"));
                 }
                 node.preset = Some(link.clone());
+                Ok(None)
+            }
+            Command::Connect { id, second } => {
+                if !graph.can_connect(*id, *second) {
+                    return Err(bad("can't connect that"));
+                }
+                graph.connect(*id, *second);
                 Ok(None)
             }
             Command::InsertOnSecond {
@@ -1572,6 +1586,78 @@ mod tests {
         doc.undo().unwrap();
         assert!(doc.graph().node(switch).is_none());
         assert_eq!(doc.view(), Some(NodeId(4)));
+    }
+
+    #[test]
+    fn a_second_input_connects_to_any_node_above_it() {
+        let mut doc = standard();
+        let top = doc
+            .apply(Command::CopyBranch { from: NodeId(2) })
+            .unwrap()
+            .unwrap();
+        let end = doc.graph().column_end(top);
+        let switch = doc
+            .apply(Command::AddSwitch {
+                after: NodeId(4),
+                second: end,
+            })
+            .unwrap()
+            .unwrap();
+        // To the middle of the branch: its end stays, open again.
+        assert_ne!(top, end);
+        doc.apply(Command::Connect {
+            id: switch,
+            second: top,
+        })
+        .unwrap();
+        assert_eq!(doc.graph().node(switch).unwrap().second, Some(top));
+        assert!(doc.graph().contains(end));
+        assert!(doc.graph().blends_of(end).next().is_none());
+        // To a node of its own column, too, the one it reads among them; saved and loaded.
+        for id in [NodeId(4), NodeId(1)] {
+            doc.apply(Command::Connect {
+                id: switch,
+                second: id,
+            })
+            .unwrap();
+            let json = doc.to_json();
+            assert_eq!(Document::from_json(&json).unwrap().graph(), doc.graph());
+        }
+        let label = doc.undo_label().unwrap().to_string();
+        assert_eq!(label, "Connect Switch to Exposure");
+        // Not to itself, a node below it, or a mask; nothing but a Blend or Switch has one.
+        let below = doc
+            .apply(Command::InsertNode {
+                after: Some(switch),
+                kind: NodeKind::Grain,
+                params: Params::default(),
+            })
+            .unwrap()
+            .unwrap();
+        let mask = doc
+            .apply(Command::AddMask {
+                id: NodeId(1),
+                kind: NodeKind::RadialMask,
+            })
+            .unwrap()
+            .unwrap();
+        let before = doc.graph().clone();
+        for (id, second) in [
+            (switch, switch),
+            (switch, below),
+            (switch, mask),
+            (NodeId(2), NodeId(1)),
+            (switch, NodeId(999)),
+        ] {
+            assert!(!doc.graph().can_connect(id, second), "{id:?} {second:?}");
+            assert!(doc.apply(Command::Connect { id, second }).is_err());
+        }
+        assert_eq!(doc.graph(), &before);
+        // Undo goes back a connection at a time.
+        for _ in 0..3 {
+            doc.undo().unwrap();
+        }
+        assert_eq!(doc.graph().node(switch).unwrap().second, Some(NodeId(4)));
     }
 
     #[test]

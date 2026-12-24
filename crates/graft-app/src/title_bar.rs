@@ -59,6 +59,20 @@ pub fn minimise(app: &AppWindow) {
     app.window().set_minimized(true);
 }
 
+/// The window over the whole screen (the taskbar too), or back as it was. On macOS at once,
+/// without the slide to a space of its own: F may be held for a glance.
+pub fn set_full(app: &AppWindow, on: bool) {
+    #[cfg(target_os = "macos")]
+    app.window().with_winit_window(|w| {
+        use slint::winit_030::winit::platform::macos::WindowExtMacOS;
+        w.set_simple_fullscreen(on);
+    });
+    #[cfg(not(target_os = "macos"))]
+    app.window().set_fullscreen(on);
+    #[cfg(target_os = "windows")]
+    windows::set_full(app, on);
+}
+
 /// Once the window is up: on Windows, the snap layouts' hit test (custom bar), Windows 11's
 /// rounded corners, or (native bar) the dark title bar.
 pub fn install(app: &AppWindow, custom: bool) {
@@ -82,10 +96,13 @@ pub fn fit_to_screen(app: &AppWindow) {
 #[cfg(target_os = "windows")]
 mod windows {
     use super::*;
+    use std::sync::atomic::AtomicBool;
+
     use slint::winit_030::winit;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+        DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DWMWCP_ROUND, DwmSetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
@@ -108,17 +125,38 @@ mod windows {
             return;
         }
         let Some(hwnd) = hwnd(app) else { return };
+        corners(hwnd, DWMWCP_ROUND);
+        CUSTOM.store(true, Ordering::Relaxed);
         // SAFETY: `hwnd` is this process's live window, owned by winit for the app's lifetime;
         // the subclass goes with it.
+        unsafe { SetWindowSubclass(hwnd, Some(subclass), 1, 0) };
+    }
+
+    /// The app draws its own bar (`install`): its window's corners are its to round.
+    static CUSTOM: AtomicBool = AtomicBool::new(false);
+
+    /// The window is full screen: no bar, and so no maximise button to hit.
+    static FULL: AtomicBool = AtomicBool::new(false);
+
+    /// Full screen, the corners are square and there is no maximise button.
+    pub fn set_full(app: &AppWindow, on: bool) {
+        FULL.store(on, Ordering::Relaxed);
+        if CUSTOM.load(Ordering::Relaxed)
+            && let Some(hwnd) = hwnd(app)
+        {
+            corners(hwnd, if on { DWMWCP_DONOTROUND } else { DWMWCP_ROUND });
+        }
+    }
+
+    fn corners(hwnd: HWND, how: DWM_WINDOW_CORNER_PREFERENCE) {
+        // SAFETY: the app's live window, and a value of the size given.
         unsafe {
-            let round = DWMWCP_ROUND;
             DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                &round as *const _ as *const _,
-                std::mem::size_of_val(&round) as u32,
+                &how as *const _ as *const _,
+                std::mem::size_of_val(&how) as u32,
             );
-            SetWindowSubclass(hwnd, Some(subclass), 1, 0);
         }
     }
 
@@ -183,6 +221,9 @@ mod windows {
     /// Whether client point `p` (physical px) is over the maximise button: the bar's second
     /// button from the right, below the resize border unless maximised.
     fn over_maximise(hwnd: HWND, p: POINT) -> bool {
+        if FULL.load(Ordering::Relaxed) {
+            return false;
+        }
         let scale = f32::from_bits(SCALE.load(Ordering::Relaxed));
         let mut r = RECT {
             left: 0,

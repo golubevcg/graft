@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (w, h, display) = r.readback_display().ok_or("no display")?;
     let (lw, lh, overlay) = r.readback_loupe().ok_or("no loupe texture")?;
 
-    // Premultiplied layers over the viewer background; the loupe at its placement.
+    // Layers with straight alpha over the viewer background; the loupe at its placement.
     let bg = [30.0, 31.0, 34.0];
     let (ox, oy) = (placement.texture.0 as i64, placement.texture.1 as i64);
     let mut composite = Vec::with_capacity((w * h * 4) as usize);
@@ -86,8 +86,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 [0; 4]
             };
             for c in 0..3 {
-                let under = d[c] as f32 + bg[c] * (1.0 - d[3] as f32 / 255.0);
-                let v = o[c] as f32 + under * (1.0 - o[3] as f32 / 255.0);
+                let (da, oa) = (d[3] as f32 / 255.0, o[3] as f32 / 255.0);
+                let under = d[c] as f32 * da + bg[c] * (1.0 - da);
+                let v = o[c] as f32 * oa + under * (1.0 - oa);
                 composite.push(v.round().clamp(0.0, 255.0) as u8);
             }
             composite.push(255);

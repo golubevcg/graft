@@ -3,7 +3,7 @@
 Sizes are for a 1440 × 900 window (the window's first size; on Windows, one that doesn't fit
 the screen's usable area opens maximised, and one that runs past its edge is moved inside).
 Node area sizes are **base sizes × 0.9** (the node area is rendered at 90% scale,
-`Theme.rest`: names and summaries readable, settings easy to work on). The histogram is drawn at 70%.
+`Theme.rest`: names and summaries readable, settings easy to work on).
 
 All sizes are logical pixels. The interface scale is the system's, but at least the screen's
 short side ÷ 1440 (a 4K screen at 100% gets 1.5, as large as on a 1440p screen), times the
@@ -56,14 +56,16 @@ workspace's grey carries a faint, still paper grain (below).
 | teal-wash | `#3FA892` at 8% | the selecting rectangle, the drop target |
 
 **Viewer background** (View menu, or a right-click on the viewer; remembered): Default (`bg`),
-Mid grey `#777777`, Black `#000000`. It fills the viewer only, never the strip or the node area.
+White `#FFFFFF`, Light grey `#C2C2C2`, Mid grey `#777777`, Dark grey `#3A3A3A`, Black `#000000`;
+in the menus under a "Background" title (22 px, 11 px `text-4`), each with a 22 × 12 swatch at its
+right. It fills the viewer only, never the strip or the node area.
 
 **Paper** (View › Paper texture, on by default; remembered): a very faint, still grain in the
 workspace's `bg`, right of the strip and under the title bar: round the photo, behind the
-graph, under the histogram and the status line. Never on the photo, the nodes, the strip, the
+graph, behind the histogram and the status line. Never on the photo, the nodes, the strip, the
 title bar, the photo toolbar, the drawer, menus, dialogs or tooltips (what is translucent there
 goes opaque in the same shade: node rows `node-fill-solid` / `node-fill-quiet-solid`, the
-toolbar `#262A2B` off the photo). Off (and the menu item greyed) with a Mid grey or Black viewer
+toolbar `#262A2B` off the photo). Off (and the menu item greyed) with any other viewer
 background.
 - One 256 × 256 tile (`paper.rs`, made once at start from a fixed seed), repeated seamlessly,
   one texel to a device pixel at any interface size, photo zoom or canvas zoom, anchored to the
@@ -99,7 +101,7 @@ background.
   (Ctrl+Alt+E). Help: About Graft…. A photo's right-click menu (strip or grid): Add to group ▸ (the groups, a
   separator, New group…), Remove from group (in a group), Rate ▸ (★★★★★ … No rating, with
   their keys), Flag ▸ (Pick P, Reject X, Clear U), a separator, Show in folder, Export….
-  The viewer's right-click menu: its three backgrounds.
+  The viewer's right-click menu: its six backgrounds.
 - **About box** (Help › About Graft…): 420 wide, centred, 80 under the menu bar, a menu's
   panel (`surface`, 1 px `node-border`, radius 6), 16 px padding, 12 px between its parts: the
   icon (40 px) beside "Graft" (14 px SemiBold) over the version (Plex Mono 11 px `text-2`); the
@@ -112,7 +114,8 @@ background.
   square, radius 4, 1 px `input-border`, a 12 px icon of four filled 3 px squares 2 px apart, on
   whole pixels at 100%). Thumbnails: an 84 × 62 box
   each (aspect kept, centred), 76 px apart, 8 px from the top. The open photo: a 2 px teal
-  ring 2 px off the photo (radius 3); picked ones (with others) a 2 px `teal-head` ring.
+  ring 2 px off the photo (radius 3); picked ones (with others) a 2 px `teal-head` ring. Two
+  picked: their letters, A and B, in the corner of the thumbnail.
   On hover, under the thumbnail: stars (7 px, `amber` lit, `node-border` dim) and, if
   edited, a 6 px teal dot at the right. Only the thumbnails in view exist.
 - **Drawer tab:** 12 × 40 px on the strip's right edge, vertically centred, `surface`, 1 px
@@ -127,7 +130,9 @@ background.
   guides (a thirds grid in a frame), clipping (a right triangle), histogram (a peak line),
   loupe (a magnifier), before/after (an eye). Then a 1 × 16 px `node-border` divider in a
   9 px slot and the zoom: IBM Plex Mono 11 px `text-2`, 8 px either side ("Fit · 41%",
-  "200%"); a click opens a 100 px menu above it (Fit F, 100%, 200%). A fitted photo keeps
+  "200%"); a click opens a 100 px menu above it (Fit, 100%, 200%). With two photos picked it
+  starts with A and B (26 × 28 px, 12 px SemiBold; `teal-light` on `#FFFFFF` at 8% for the open
+  one), side by side (two frames) and a divider. A fitted photo keeps
   56 px free under it for the toolbar. Over a zoomed photo it fades to 40% (180 ms) unless
   the pointer is near (48 px to its sides and above, 24 px below). Tooltips after 550 ms, 8 px above the item: `surface`,
   1 px `node-border`, radius 5, a small shadow, padding 7 × 10, at most 240 px wide; the
@@ -178,18 +183,19 @@ background.
     the hint "Enter keeps them where they are · Esc cancels" (11 px `text-4`). While copying,
     the title counts the copies and the buttons go.
 - **Node area:** right-aligned column, as wide as the user drags its left edge (remembered in
-  `settings.json`); by default 380 px. 300 to 560 px, and never leaving the photo less than
-  240 px (unless that would make it narrower than 300). The photo refits as it changes. The
-  image cards follow it: as wide as the area at rest less 14 × 0.9 either side (394 base units
-  at 380 px), the extra width going to the slider tracks (labels and value columns stay as
+  `settings.json`); by default 392 px. 312 to 572 px, and never leaving the photo less than
+  240 px (unless that would make it narrower than 312). The photo refits as it changes. The
+  image cards follow it: as wide as the area at rest less 14 × 0.9 on the left (the photo's own
+  margin is beside it) and 24 px on the right, so nothing touches the monitor's edge (395 base
+  units at 392 px), the extra width going to the slider tracks (labels and value columns stay as
   they are). Nothing else changes it (not branches, not masks): what doesn't fit is panned
   to, and the photo never moves because of the graph.
-- **Node area's bottom strip:** its last 84 px, the area's own `bg` (no box, no line): the
-  histogram over the status line. The graph is clipped above it (and under the menu bar), not
-  at the divider: it is a layer under the photo (below).
+- **Node area's top band and bottom strip:** the histogram (below) under the menu bar, and the
+  status line in the last 36 px, both on the area's own `bg` (no box). The graph is clipped
+  between them, not at the divider: it is a layer under the photo (below).
 - **Scrolling the node area:** while the graph is taller than the area, fades of `bg` over it:
-  28 px under the title bar once scrolled down (90% for its first quarter, then to 0: a card
-  cut by the title bar fades out), 24 px above the strip while more is below; and a 3 px thumb,
+  28 px under the histogram once scrolled down (90% for its first quarter, then to 0: a card
+  cut there fades out), 24 px above the strip while more is below; and a 3 px thumb,
   `node-border`, radius 1.5, 2 px from the window's right edge, 4 px inside the area's top and
   bottom, at least 24 px long. None of these while it fits. With the paper, the fades are of the
   paper itself (2-device-pixel slices, each as opaque as the gradient there), so the grain
@@ -205,30 +211,40 @@ background.
   photo's texture covers the viewer and is transparent outside the image, so nodes moved
   left pass under the photo, hidden only where the image is; the divider cuts only the photo,
   never the graph, and draws no line.
-- **Node canvas:** the full window width under the menu bar, down to the bottom strip; the
-  chain starts in the node column, the Preset card's top 20 × 0.9 below the menu bar, 14 × 0.9
-  in from the area's left. Canvas zoom scales the node area (0.9 at rest, 0.3 to 1.5; Ctrl and
+- **Node canvas:** the full window width under the histogram's band (under the menu bar while
+  it is hidden), down to the bottom strip; the chain starts in the node column, the Preset
+  card's top 20 × 0.9 below that, 14 × 0.9 in from the area's left. Canvas zoom scales the node area (0.9 at rest, 0.3 to 1.5; Ctrl and
   the wheel, about the pointer). The wheel scrolls up and down only, 60 px a notch; middle-drag
   (or Space and drag) also only up and down; a sideways wheel or Shift and the wheel do
   nothing. Vertical pan stays between that top and the graph's end 12 px above the bottom
   strip. Sideways the canvas moves only by itself: mask focus opening and closing, a node off
-  to the side brought into view (both glide, 200 ms), F framing the nodes, and the zoom
-  keeping the point under the pointer.
-- **Histogram:** in the bottom strip, 256 × 64 base × 0.7 (narrower with the node area: at most
-  its width less 24), 12 px from the right, 32 px from the bottom. Fill `#DFE1E5` at 16%,
-  stroke 35%. Square-root scaled, lightly smoothed. Clipping triangles in its top corners:
-  right triangles 6.3 px, `text-4` at 35%, lit `#3D7BF0` (shadows, left) / `#E5483B`
-  (highlights, right); a 1 px `text` outline while that half of the warning is on; 13 px hit
-  areas.
+  to the side brought into view (both glide, 200 ms), Shift+F framing the nodes, connecting a
+  second input (the whole graph, and back) and the zoom keeping the point under the pointer.
+- **Histogram:** the node area's top band, as wide as the nodes and in line with them, 76/256 of
+  that tall (106 px at 392), a 1 px `line` under it; it slides up behind the title bar when hidden
+  (160 ms). Fills, side by side: what red, green and blue share `#DFE1E5` at 15%; above it one
+  alone, red `#E04848` at 40%, green `#45B85C` at 35%, blue `#4A7DF0` at 50%; two together, yellow
+  `#D6BE4A`, cyan `#45BFC4`, magenta `#CC5BC2`, each at 30%; along the top a 1 px `#DFE1E5` line
+  at 40%. Square-root scaled, lightly smoothed, the tallest bin of the three 68 of the 76. Clipping buttons 8 px in from its top corners, 22 × 20, radius
+  4: a triangle 11 × 9, `#7D8588` at 50% (`text-3` on hover), lit `#4C88F5` (shadows, left) /
+  `#EE5145` (highlights, right), on `#1D2021` at 60%; `surface` and a 1 px `node-border` on
+  hover, a 1 px `text` outline while that half of the warning is on.
 - **Guides:** over the whole image, clipped to its visible part: a 1 px line `#FFFFFF` at 36%
   over a 2 px line `#000000` at 22%.
 - **Clipping warning:** clipped pixels drawn solid (0.93, 0.16, 0.13) red, crushed ones
   (0.16, 0.38, 0.95) blue (display values).
+- **Only what is clipped** (Alt while dragging): black, or white for shadows, but for the
+  clipped pixels, in the clipped channels' colours.
+- **Side by side:** two halves with 2 px between them, each photo fitted as the viewer's is. A
+  name pill in each bottom corner of the photo area, level with the toolbar, 14 px in: 24 px
+  tall, radius 5, `#1D2021` at 80%; the letter (11.5 px SemiBold, `teal-light` for the open one),
+  the name (Plex Mono 11 px), stars, "Picked" / "Rejected" (10.5 px `text-3`).
+- **Full screen:** the photo alone, 16 px margins, on black (or the chosen background).
 - **Mask overlay:** while a mask's card is open or it is the only selection, the photo is
   mixed towards `socket-mask` (`#EBA45C`, in linear light) by half the mask's coverage (seen
   with a 1/2.2 lift, so a soft edge reads): 50% where it is white, none where it is black. On
   the viewer and the loupe only; not with the eye on a mask, Before, or the Crop tool.
-- **Status line:** in the bottom strip, right-aligned 12 px from the right, 12 px from the bottom,
+- **Status line:** in the bottom strip, right-aligned with the nodes, 12 px from the bottom,
   IBM Plex Mono 11 px `text-4`, elided to the node area's width: the photo's name, what the
   viewer shows, the zoom on screen: `R0000462 · Viewer: Border · 41%`.
 - **Loupe:** a 220 × 220 rounded square (by default; 120–640 a side, as dragged and
@@ -252,8 +268,9 @@ background.
 ## Node area (base units, then × 0.9)
 Positions come from the layout (`graft-app/src/layout.rs`), not from the user.
 - **Preset card** (the graph's source): at (0, 0), as wide as a node, 44 tall, the canvas's
-  top: a flat row like the nodes, solid `source-fill` (`#232627`; `surface` on hover), no
-  border, square. Its icon (a photo, `text-2`) centred 38 in, in line with the nodes' icons,
+  top: a flat row like the nodes, solid `source-fill` (`#232627`; `surface` on hover),
+  square, outlined 1 px `teal-cell` (`#3E7A6C`) so the start is seen at a glance (`teal-border`
+  while its picker is open). Its icon (a photo, `text-2`) centred 38 in, in line with the nodes' icons,
   no divider; the preset's name at 56 (13 px `text`,
   y 7) and under it the file's name, "· modified" after it once the graph differs
   from the preset (IBM Plex Mono 11.5 px `summary`, y 23) | a chevron 10 px `text-3` (`text` on
@@ -315,6 +332,7 @@ Positions come from the layout (`graft-app/src/layout.rs`), not from the user.
     something: a connected input shows none. An image node's inputs sit on its top edge: the
     image input 35 left of the centre (where a fork's wire comes in), the second input halfway from there to the right edge (a
     Blend's branch, a strip while nothing comes in; on other nodes, their masks: badges,
+    below). A Blend's or Switch's two inputs always show, each a strip; the second can be dragged (Connecting,
     below). A Merge's side input (at 80% of a mask card's top edge) shows only with a mask
     connected, or while its node is hovered or selected. An output with nothing connected (a
     column's end) is a strip that turns into the ⊕ on hover. Hit area 16 × 12. No glow.
@@ -336,8 +354,9 @@ Positions come from the layout (`graft-app/src/layout.rs`), not from the user.
     menu.
   - **Fork button** (image nodes, on hover): a 15 circle (`bg`, 1 px `socket` ring, teal on
     hover) with a fork icon, on the bottom edge 12 right of the image input.
-- **Wires** only where the graph isn't a straight line: a fork into a branch, a branch into a
-  Blend's second input, and the open mask's wires (mask focus). A straight chain, the Preset
+- **Wires** only where the graph isn't a straight line: a fork into a branch, both into a
+  Blend or Switch (its column's straight down, the branch's into the second input), and the open
+  mask's wires (mask focus). A straight chain, the Preset
   card's to the first node included, has none: the rows' order is the chain (its ⊕ still shows
   on hover in the gap). 1 px, only in the gaps: from one card's bottom edge to the next one's
   top edge, never over a card. Image wires `wire` (`#6C7779`); masks `mask-wire`, dashed 4 on,
@@ -396,6 +415,14 @@ Positions come from the layout (`graft-app/src/layout.rs`), not from the user.
   only (zone 40 × 26). In a straight chain every gap has one, not only the column's end: its
   zone is the gap plus 4 px into each row, the card's width, over the cards. Inserting there
   slides the rows below down (200 ms, ease-in-out) while the new card fades in (150 ms).
+- **Connecting a second input** (dragging it, or its wire's ⊕, 5 px or more): the open node
+  closes and the canvas glides (200 ms) to show the whole graph, zoomed out to 0.3 at the
+  least, over the photo's place as well (the photo and a chosen background fade out, 180 ms).
+  Nodes it can read show in full, the others at 35%. The wire is a curve from the input to the
+  pointer, or to the bottom of a node within 12 of it, which gets a teal outline. A pill 16 px
+  from the bottom of the photo area, 26 px tall, `#1D2021` at 90%: "Drop on the node Switch
+  should read · Esc cancels" (`text-2`, `line` edge), or "Film → Switch" (`teal-light`,
+  `teal-strong` edge).
 - **Selecting rectangle:** 1 px `teal`, `teal` at 8% inside.
 - **Add-node menu:** 220 wide, `surface`, 1 px `node-border`, radius 6, search field plus 28 px
   items; under a separator (24 px items), Branch from here, Branch (empty) (Alt+click), Merge
@@ -431,7 +458,7 @@ Positions come from the layout (`graft-app/src/layout.rs`), not from the user.
 ## Presets picker (window pixels)
 - **Where:** in the node column, the node area's left margin to its right margin, never over the
   photo. Under the Preset card (the top bar's) or under the Preset node's card (a node's, its
-  Mix in view); it ends 8 above the panel's bottom strip (the histogram and status line stay)
+  Mix in view); it ends 8 above the panel's bottom strip (the status line stays)
   and starts higher if that would leave it under 260 tall. A press anywhere outside closes it
   (the photo put back); the scroll wheel outside does nothing while it is open.
 - **Panel:** `#232829`, 1 px `line`, radius 6, a shadow (0, 4, blur 14, `#000000` at 50%).

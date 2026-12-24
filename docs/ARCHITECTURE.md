@@ -62,10 +62,12 @@ Threads: UI thread · render thread (owns the GPU queue) · decode and IO worker
   `Graph::continuation`, `branches`, `column`, `column_end`, `output_end` (where a node's
   image ends up, through merges: what export renders), `topo_order`. Structural commands
   (InsertNode after a node, InsertAbove on the wire into one, StartBranch, CopyBranch,
-  AddBlend, AddSwitch, InsertOnSecond, MoveNode, MoveAbove) are checked after applying: one
+  AddBlend, AddSwitch, Connect, InsertOnSecond, MoveNode, MoveAbove) are checked after applying: one
   next node per column, second inputs only on Blends and Switches, no cycle through either
   input. The file keeps
-  column order (each column, then its branches).
+  column order (each column, then its branches). `Connect` points a second input at another
+  node; `Graph::can_connect` says which (image nodes that don't depend on it), so the app
+  dims the others while the wire is dragged.
 - All changes are **commands** (SetParam, InsertNode, RemoveNode, MoveNode, ToggleEnabled…).
   That gives undo, redo and per-photo history for free. Choosing a preset
   (`Document::apply_preset`) replaces the graph as one history step that also carries the
@@ -238,16 +240,24 @@ Threads: UI thread · render thread (owns the GPU queue) · decode and IO worker
   64 bins of luminance^(1/2.2) over at most ~768 × 768 samples of the node's cached input
   (full resolution if cached, else the proxy), counted per workgroup then globally, read back
   after full renders while a Tone Curve is selected, and only when its input changed.
-- **The viewed image's histogram** (bottom-right): the same kernel on the viewed output, at
+- **The viewed image's histogram** (the node area's top): the same kernel on the viewed output (it
+  counts red, green and blue too, 64 bins each on the same axis; `ui_model::view_histogram`
+  cuts them into the coloured pieces), at
   most ~512 samples across, encoded into every render's submission and copied to a readback
   buffer mapped asynchronously (`Renderer::take_view_histogram`): while dragging it is
   picked up whenever it is ready (never waited for), after the edit settles it is waited
   for. A copy not yet read skips the next count. After the bins the kernel counts clipped
   samples (a channel ≥ 0.991, every channel ≤ 0.00015: what an 8-bit screen shows as 255 / 0),
-  which light the histogram's triangles (`ViewCounts`).
+  which light the histogram's triangles (`ViewCounts`). It counts the photo only, less a
+  Border's frame (`Graph::inside_frame`: a rectangle in fractions of the output).
 - **The clipping warning** is a flag of the display pass (`Renderer::set_clip_warning`,
-  `shaders/display.wgsl`), with the same thresholds: it paints the viewer texture only, so
-  renders, the cache, the loupe and exports never see it.
+  `shaders/display.wgsl`), with the same thresholds and the same rectangle: it paints the
+  viewer texture only, so renders, the cache, the loupe and exports never see it. Alt while
+  dragging a slider sets its other form, only the clipped pixels on black or white
+  (`ui_model::clipped_by`: which settings, which end).
+- **The viewer texture's alpha is straight**, not premultiplied: that is how Slint's renderer
+  reads an imported texture. The photo's edge pixels keep their full colour and carry their
+  coverage in alpha, so no dark or light line shows on any background.
 - **The mask overlay** (`Renderer::set_mask_overlay`, the selected mask; the app sets it with
   each request): after the view's histogram is encoded, the viewed output is tinted where
   the mask is (`shaders/mask_overlay.wgsl`) and that replaces what the display pass (and the
@@ -373,6 +383,15 @@ Threads: UI thread · render thread (owns the GPU queue) · decode and IO worker
   a render thread owns the renderer. Because both threads share one GPU queue, each UI frame
   briefly waits (at most 3 ms, CPU submit only) for the newest edit to be submitted, and that
   frame then shows it. See `docs/M1_GRAPH_CORE.md`.
+- **Two photos at once** (`compare.rs`): the render thread holds the photos the app names
+  (`Message::Keep`: the open one, and the one it is compared with), each with a renderer and a
+  cache of its own, so going from one to the other decodes and uploads nothing. Requests are
+  coalesced per photo. The photo not being edited is asked for at full resolution only
+  (`Request::settle`) and gives way to anything else waiting, so a drag on the open one stays
+  as fast as alone. With the second photo let go, its GPU memory is freed. The loader takes
+  the same set (`Loader::want`) and drops decodes nobody wants any more.
+  One is always the open photo (`State::photo`), so nodes, tools and shortcuts know of only
+  one; `Viewport::linked` turns its zoom and centre into the other's.
 - **The submit gate.** wgpu's `Surface::configure` (the window resizing, or being made) waits
   for the GPU to go idle and fails, fatally by default, if another thread submits meanwhile.
   So the engine submits through `graft_render::gpu::submit` (a shared lock on `SUBMIT_GATE`),

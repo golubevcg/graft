@@ -7,7 +7,8 @@
 //   3x3 texels. Combined with the 2x box pyramid, a 24 MP image shown at ~0.5 MP doesn't alias.
 // - step <= 1 (zoomed past 1:1): bilinear sampling.
 // Display pixels outside the image are transparent (the node canvas shows through), and pixels
-// on its edge get partial alpha. Output is premultiplied.
+// on its edge get partial alpha: straight, not premultiplied, as Slint takes a shared texture
+// (premultiplied, the edge would show as a dark line on a white background).
 //
 // The output is Rgba8Unorm (not *Srgb) because storage textures can't be sRGB formats and
 // because Slint's renderer composites in display-encoded values. So the encoding happens here.
@@ -16,7 +17,12 @@
 //
 // The clipping warning (a viewer toggle, never part of the render or the export) paints pixels
 // that show as pure white in some channel red, and those black in every channel blue. The
-// thresholds are the histogram's (histogram.wgsl): what an 8-bit screen shows as 255 / 0.
+// thresholds are the histogram's (histogram.wgsl): what an 8-bit screen shows as 255 / 0. The
+// frame a Border puts round the photo never counts as clipped, white or black as it may be.
+//
+// "Only the clipped" (Alt held on a white or black point's slider, as in Lightroom) shows the
+// same pixels alone, channel by channel: the clipped highlights on black (white where every
+// channel clips, else the colour of those that do), or the crushed shadows on white.
 
 struct Params {
     // Source texel coordinate of the display texture's top-left corner.
@@ -27,10 +33,13 @@ struct Params {
     m0: vec4<f32>,
     m1: vec4<f32>,
     m2: vec4<f32>,
-    // x: show clipped highlights, y: crushed shadows (0 or 1).
+    // x: show clipped highlights, y: crushed shadows (0 or 1); z: only the clipped highlights
+    // (1) or only the crushed shadows (2).
     clip: vec4<u32>,
     // x: the split compare's divider (display px): left of it, `before` shows; < 0: none.
     split: vec4<f32>,
+    // The photo inside its frame: left, top, right, bottom (source texels).
+    photo: vec4<f32>,
 }
 
 const CLIP_HIGH: f32 = 0.991;
@@ -119,10 +128,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let display = vec3<f32>(dot(params.m0.xyz, linear), dot(params.m1.xyz, linear), dot(params.m2.xyz, linear));
     var shown = encode(display);
     let top = max(linear.r, max(linear.g, linear.b));
-    if (params.clip.x != 0u && top >= CLIP_HIGH) {
+    let photo = all(c0 >= params.photo.xy) && all(c1 <= params.photo.zw);
+    if (photo && params.clip.x != 0u && top >= CLIP_HIGH) {
         shown = HIGH_COLOUR;
-    } else if (params.clip.y != 0u && top <= CLIP_LOW) {
+    } else if (photo && params.clip.y != 0u && top <= CLIP_LOW) {
         shown = LOW_COLOUR;
     }
-    textureStore(dst, id.xy, vec4<f32>(shown * alpha, alpha));
+    if (params.clip.z == 1u) {
+        shown = select(vec3<f32>(0.0), vec3<f32>(1.0), vec3<bool>(photo) & (linear >= vec3<f32>(CLIP_HIGH)));
+    } else if (params.clip.z == 2u) {
+        shown = select(vec3<f32>(1.0), vec3<f32>(0.0), vec3<bool>(photo) & (linear <= vec3<f32>(CLIP_LOW)));
+    }
+    textureStore(dst, id.xy, vec4<f32>(shown, alpha));
 }

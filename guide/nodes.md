@@ -45,7 +45,7 @@ Hold <kbd>Shift</kbd> or <kbd>Ctrl</kbd> and click, drag a box on the empty back
 
 ## Finding your way
 
-The wheel scrolls the nodes, <kbd>Ctrl</kbd> and the wheel zooms them, and <kbd>F</kbd> with the
-pointer over them brings them all back into view.
+The wheel scrolls the nodes, <kbd>Ctrl</kbd> and the wheel zooms them, and
+<kbd>Shift</kbd>+<kbd>F</kbd> with the pointer over them brings them all back into view.
 
 [Every node](node-list.md) lists them all with their settings.

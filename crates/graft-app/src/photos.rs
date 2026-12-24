@@ -15,8 +15,8 @@ use graft_library::{Flag, Found, GroupId, PhotoId, Sort, Source, View};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
-    AppWindow, PhotoData, SourceRow, State, clear_photo, save_edit_now, select_photo, show_message,
-    update_export_menu, with_ui,
+    AppWindow, PhotoData, SourceRow, State, clear_photo, compare, save_edit_now, select_photo,
+    show_message, update_export_menu, with_ui,
 };
 
 /// What the window shows of the catalog, and the drawer's state.
@@ -263,8 +263,10 @@ pub(crate) fn refresh_sources(app: &AppWindow, s: &mut State) {
 
 /// The strip's and the grid's photos, the counts, the selection.
 pub(crate) fn refresh_list(app: &AppWindow, s: &mut State) {
+    s.browse.list = s.library.query(s.browse.source, &s.browse.view);
+    compare::update_pair(app, s);
+    let pair = s.compare.pair;
     let b = &mut s.browse;
-    b.list = s.library.query(b.source, &b.view);
     let shown: HashSet<PhotoId> = b.list.iter().copied().collect();
     b.chosen.retain(|p| shown.contains(p));
     if b.focus.is_some_and(|f| !shown.contains(&f)) {
@@ -288,6 +290,7 @@ pub(crate) fn refresh_list(app: &AppWindow, s: &mut State) {
                 Flag::None => 0,
             },
             edited: p.edited,
+            letter: compare::letter(pair, p.id),
         })
         .collect();
     s.photos_model.set_vec(rows);

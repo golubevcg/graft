@@ -44,5 +44,5 @@ gigabytes. Closing other programs that use the card helps.
 - Read or write Lightroom's edits and star ratings (XMP).
 - Print.
 
-This is a first version made by one person, so expect rough edges. If something you need is missing,
+Graft is young and made by one person, so expect rough edges. If something you need is missing,
 [say so](https://github.com/golubevcg/graft/issues).

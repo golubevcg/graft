@@ -126,6 +126,20 @@ impl Viewport {
         }
     }
 
+    /// The zoom that shows a photo of output size `to` as `zoom` shows one of size `from`: the
+    /// same part of it, as large on screen. Two of one size match pixel for pixel; of different
+    /// sizes, the scale is taken relative to fitted, except that 100% and 200% stay just that
+    /// (what they are for is judging pixels).
+    pub fn linked(&self, zoom: Zoom, from: (u32, u32), to: (u32, u32)) -> Zoom {
+        match zoom {
+            Zoom::At { scale, center } if from != to && scale != 1.0 && scale != 2.0 => Zoom::At {
+                scale: scale * self.fit_scale(to) / self.fit_scale(from),
+                center,
+            },
+            z => z,
+        }
+    }
+
     /// Zooms to `scale` keeping the output point under `cursor` where it is.
     fn zoom_about(&self, zoom: Zoom, output: (u32, u32), cursor: (f64, f64), scale: f64) -> Zoom {
         let t = self.transform(zoom, output);
@@ -237,6 +251,28 @@ mod tests {
             (moved.0 + 120.0).abs() <= 1.0 && (moved.1 - 40.0).abs() <= 1.0,
             "{moved:?}"
         );
+    }
+
+    #[test]
+    fn linked_photos_show_the_same_part() {
+        let small = (2000, 2500);
+        assert_eq!(V.linked(Zoom::Fit, OUT, small), Zoom::Fit);
+        let z = V.scroll(Zoom::Fit, OUT, (300.0, 200.0), 3.0);
+        assert_eq!(V.linked(z, OUT, OUT), z);
+        // Half the size, twice the scale: the photos sit in the same place on screen.
+        let linked = V.linked(z, OUT, small);
+        let (a, b) = (V.transform(z, OUT), V.transform(linked, small));
+        assert!((b.scale.0 / a.scale.0 - 2.0).abs() < 1e-9);
+        let (ra, rb) = (V.photo_rect(&a, OUT), V.photo_rect(&b, small));
+        assert!((ra.0 - rb.0).abs() <= 1.0 && (ra.2 - rb.2).abs() <= 1.0);
+        // And back.
+        let Zoom::At { scale, .. } = V.linked(linked, small, OUT) else {
+            panic!("fitted");
+        };
+        assert!((scale - a.scale.0).abs() < 1e-9);
+        // 100% is 100% on both.
+        let full = V.click(Zoom::Fit, OUT, (500.0, 400.0));
+        assert_eq!(V.linked(full, OUT, small), full);
     }
 
     #[test]

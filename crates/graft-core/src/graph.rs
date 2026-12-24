@@ -1533,6 +1533,40 @@ impl Graph {
         (nodes, map[&root])
     }
 
+    /// Whether the image out of `from` depends on image node `on`: `from` itself, or anything it
+    /// reads, through inputs and second inputs.
+    pub fn depends_on(&self, from: NodeId, on: NodeId) -> bool {
+        let mut seen = HashSet::new();
+        let mut stack = vec![from];
+        while let Some(at) = stack.pop() {
+            if at == on {
+                return true;
+            }
+            if seen.insert(at)
+                && let Some(n) = self.node(at)
+            {
+                stack.extend([n.input, n.second].into_iter().flatten());
+            }
+        }
+        false
+    }
+
+    /// Whether Blend or Switch `join`'s second input can read node `from`: an image node that
+    /// doesn't itself come after `join`.
+    pub fn can_connect(&self, join: NodeId, from: NodeId) -> bool {
+        self.node(join).is_some_and(|n| n.kind.joins())
+            && self.node(from).is_some_and(|n| !n.kind.is_mask())
+            && !self.depends_on(from, join)
+    }
+
+    /// Points Blend or Switch `join`'s second input at `from` (see [`Graph::can_connect`]).
+    pub(crate) fn connect(&mut self, join: NodeId, from: NodeId) {
+        if let Some(n) = self.node_mut(join) {
+            n.second = Some(from);
+        }
+        self.normalize_order();
+    }
+
     /// Inserts `node` on Blend `blend`'s second input, after the node it reads: next in that
     /// node's column if it ends one, else starting a branch there. Returns `node.id`.
     pub(crate) fn insert_on_second(&mut self, mut node: Node, blend: NodeId) -> Option<NodeId> {
@@ -1649,6 +1683,28 @@ impl Graph {
             size = n.output_size(size);
         }
         map
+    }
+
+    /// The photo itself in `view`'s output: all of it, less the frame a Border put round it
+    /// (left, top, right, bottom, as fractions of the output). A Crop or Reformat after the
+    /// Border makes one picture of the two: all of it again.
+    pub fn inside_frame(&self, view: Option<NodeId>, source: (u32, u32)) -> [f64; 4] {
+        let mut size = source;
+        let whole = |(w, h): (u32, u32)| [(0.0, 0.0), (w as f64, h as f64)];
+        let mut photo = whole(size);
+        for n in self.path_to(view).into_iter().filter(|n| n.enabled) {
+            let out = n.output_size(size);
+            if let Some(g) = n.geometry(size) {
+                photo = match n.kind {
+                    NodeKind::Border => photo.map(|corner| g.apply(corner)),
+                    _ => whole(out),
+                };
+            }
+            size = out;
+        }
+        let [(x0, y0), (x1, y1)] = photo;
+        let (w, h) = (size.0.max(1) as f64, size.1.max(1) as f64);
+        [x0 / w, y0 / h, x1 / w, y1 / h]
     }
 
     /// Puts a Mask Filter or Merge (`kind`) below mask node `above` in its column: it reads
@@ -2054,6 +2110,20 @@ mod tests {
         // Border adds 2.5 % of the short edge on every side.
         assert_eq!(g.output_size(Some(NodeId(4)), (4000, 5000)), (4200, 5200));
         assert_eq!(g.output_size(Some(NodeId(3)), (4000, 5000)), (4000, 5000));
+    }
+
+    #[test]
+    fn the_photo_inside_its_frame() {
+        let mut g = standard();
+        let size = (4000, 5000);
+        assert_eq!(g.inside_frame(Some(NodeId(3)), size), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(g.inside_frame(None, size), [0.0, 0.0, 1.0, 1.0]);
+        // The border's 100 px each side of 4200 × 5200.
+        let [x0, y0, x1, y1] = g.inside_frame(Some(NodeId(4)), size);
+        assert!((x0 * 4200.0 - 100.0).abs() < 1e-6 && (y0 * 5200.0 - 100.0).abs() < 1e-6);
+        assert!((x1 * 4200.0 - 4100.0).abs() < 1e-6 && (y1 * 5200.0 - 5100.0).abs() < 1e-6);
+        g.node_mut(NodeId(4)).unwrap().enabled = false;
+        assert_eq!(g.inside_frame(Some(NodeId(4)), size), [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]
