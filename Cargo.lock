@@ -1509,7 +1509,7 @@ dependencies = [
 
 [[package]]
 name = "graft-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dirs",
@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "graft-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1537,7 +1537,7 @@ dependencies = [
 
 [[package]]
 name = "graft-display"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "windows-sys 0.61.2",
  "zbus",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "graft-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "graft-core",
  "graft-raw",
@@ -1559,14 +1559,14 @@ dependencies = [
 
 [[package]]
 name = "graft-lens"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "roxmltree",
 ]
 
 [[package]]
 name = "graft-library"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dirs",
@@ -1581,7 +1581,7 @@ dependencies = [
 
 [[package]]
 name = "graft-raw"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cc",
  "kamadak-exif",
@@ -1590,7 +1590,7 @@ dependencies = [
 
 [[package]]
 name = "graft-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "bytemuck",

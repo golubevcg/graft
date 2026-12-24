@@ -1,11 +1,12 @@
-//! The render thread: owns the [`Renderer`] of the current photo, renders the newest request,
-//! exports, and hands finished frames to the UI.
+//! The render thread: owns the [`Renderer`] of the open photo (and of the one it is compared
+//! with), renders the newest request of each, exports, and hands finished frames to the UI.
 //!
 //! Requests carry an immutable graph snapshot, so there are no locks between the UI and the
 //! engine. Requests that arrive while one is rendering are coalesced into the newest one. A
 //! settled request (`Quality::Full`) is rendered progressively: first the proxy (fast, shows
 //! the change at once even with the GPU at idle clocks), then full resolution, unless a newer
-//! request arrives in between.
+//! request arrives in between. With two photos side by side, each gets its proxy first, then
+//! each its full resolution ([`Request::settle`]).
 //!
 //! **Getting results on screen without an extra frame.** The engine and Slint share one GPU
 //! queue, and the display texture is imported into Slint once. So anything the render thread
@@ -34,8 +35,8 @@ use std::time::{Duration, Instant};
 use graft_core::presets;
 use graft_core::{Graph, NodeId};
 use graft_render::{
-    DisplayTransform, Gpu, Loupe, LoupePlacement, Quality, RenderInfo, Renderer, SourceImage,
-    ViewTransform, wgpu,
+    Clipped, DisplayTransform, Gpu, Loupe, LoupePlacement, Quality, RenderInfo, Renderer,
+    SourceImage, ViewTransform, wgpu,
 };
 
 use crate::latency::{FrameRecord, Input};
@@ -63,15 +64,24 @@ pub struct Request {
     pub histogram: Option<NodeId>,
     /// The viewer's clipping warning: highlights, shadows (the display only).
     pub clip: [bool; 2],
+    /// Only the clipped highlights or crushed shadows shown (Alt held on a white or black
+    /// point's slider; the display only).
+    pub clipped_only: Option<Clipped>,
     /// The selected mask, tinted over the photo where it is (the display only).
     pub overlay: Option<NodeId>,
     /// The split compare's divider (a fraction of the viewer's width): the photo before its
     /// edit left of it.
     pub split: Option<f32>,
+    /// Straight to full resolution, no proxy: the rest of a request that let something else go
+    /// first (only the render thread sets it).
+    pub settle: bool,
 }
 
 pub enum Message {
-    /// Make `source` the current photo (replaces the previous renderer and its cache).
+    /// The photos to hold: the open one, and the one it is compared with. Any other is let go,
+    /// with its GPU memory.
+    Keep(Vec<PhotoKey>),
+    /// Hold `source` (dropped if its photo isn't wanted any more: `Keep`).
     Load {
         photo: PhotoKey,
         source: SourceImage,
@@ -83,8 +93,8 @@ pub enum Message {
         photo: PhotoKey,
         loupe: Option<Loupe>,
     },
-    /// A better development of the current photo (progressive loading: X-Trans RAW files are
-    /// demosaiced again on the CPU). Replaces the photo and renders the last request again.
+    /// A better development of a photo held (progressive loading: X-Trans RAW files are
+    /// demosaiced again on the CPU). Replaces the photo and renders its last request again.
     Refine {
         photo: PhotoKey,
         source: SourceImage,
@@ -178,7 +188,7 @@ pub enum Event {
         path: PathBuf,
         result: Result<(u32, u32), String>,
     },
-    /// The viewed image's brightness histogram (`graft_render::HISTOGRAM_BINS`) and clipped
+    /// The viewed image's histogram (red, green and blue) and clipped
     /// samples, live.
     ViewHistogram {
         photo: PhotoKey,
@@ -264,15 +274,23 @@ impl RenderThread {
 
 type Notify = Arc<dyn Fn(Event) + Send + Sync>;
 
+/// A photo held.
+struct Slot {
+    photo: PhotoKey,
+    renderer: Renderer,
+    /// The last request rendered (rendered again when the photo is refined).
+    last: Option<Request>,
+}
+
 struct Worker {
     gpu: Gpu,
     log: SubmitLog,
     notify: Notify,
-    current: Option<(PhotoKey, Renderer)>,
-    /// The newest request, kept until its photo is loaded.
-    waiting: Option<Request>,
-    /// The last request rendered (rendered again when the photo is refined).
-    last: Option<Request>,
+    /// The photos the UI wants held (`Message::Keep`), and those that are.
+    keep: Vec<PhotoKey>,
+    slots: Vec<Slot>,
+    /// The newest request of each photo still loading.
+    waiting: Vec<Request>,
     display: DisplayTransform,
     /// Thumbnails still to render, for a photo.
     thumbs: VecDeque<(PhotoKey, ThumbJob)>,
@@ -284,12 +302,17 @@ impl Worker {
             gpu,
             log,
             notify,
-            current: None,
-            waiting: None,
-            last: None,
+            keep: Vec::new(),
+            slots: Vec::new(),
+            waiting: Vec::new(),
             display: DisplayTransform::srgb(),
             thumbs: VecDeque::new(),
         }
+    }
+
+    /// Photo `photo`, if it is held.
+    fn slot(&mut self, photo: PhotoKey) -> Option<&mut Slot> {
+        self.slots.iter_mut().find(|s| s.photo == photo)
     }
 
     fn run(mut self, rx: Receiver<Message>) {
@@ -316,36 +339,60 @@ impl Worker {
             }
             let message = queue.pop_front().expect("non-empty");
             match message {
+                Message::Keep(photos) => {
+                    self.slots.retain(|s| photos.contains(&s.photo));
+                    self.waiting.retain(|r| photos.contains(&r.photo));
+                    self.keep = photos;
+                }
                 Message::Load {
                     photo,
                     source,
                     working,
                 } => {
-                    // A later load in the queue supersedes this one.
-                    if queue.iter().any(|m| matches!(m, Message::Load { .. })) {
+                    // Not wanted any more, or no longer once the queue is through.
+                    let keep = queue.iter().rev().find_map(|m| match m {
+                        Message::Keep(photos) => Some(photos),
+                        _ => None,
+                    });
+                    if !keep.unwrap_or(&self.keep).contains(&photo) {
                         continue;
                     }
-                    self.current = None; // Free the old photo's GPU memory first.
+                    self.slots.retain(|s| s.photo != photo);
                     let mut renderer = Renderer::new(&self.gpu, &source, working);
                     renderer.set_display_transform(self.display.clone());
                     let lens = renderer.lens_profile().map(|c| c.lens.clone());
-                    self.current = Some((photo, renderer));
+                    self.slots.push(Slot {
+                        photo,
+                        renderer,
+                        last: None,
+                    });
                     (self.notify)(Event::Loaded {
                         photo,
                         working,
                         lens,
                     });
-                    if let Some(request) = self.waiting.take() {
-                        queue.push_front(Message::Render(request));
+                    if let Some(i) = self.waiting.iter().position(|r| r.photo == photo) {
+                        queue.push_front(Message::Render(self.waiting.remove(i)));
                     }
                 }
                 Message::Render(mut request) => {
-                    // Coalesce with the renders right behind it.
+                    // Coalesce with the renders right behind it, each photo's on its own.
+                    let mut others: Vec<Request> = Vec::new();
                     while let Some(Message::Render(_)) = queue.front() {
                         let Some(Message::Render(newer)) = queue.pop_front() else {
                             unreachable!()
                         };
-                        request = merge(request, newer);
+                        if newer.photo == request.photo {
+                            request = merge(request, newer);
+                        } else if let Some(i) = others.iter().position(|o| o.photo == newer.photo) {
+                            let older = others.remove(i);
+                            others.push(merge(older, newer));
+                        } else {
+                            others.push(newer);
+                        }
+                    }
+                    for other in others.into_iter().rev() {
+                        queue.push_front(Message::Render(other));
                     }
                     self.render(request, &rx, &mut queue);
                 }
@@ -356,13 +403,12 @@ impl Worker {
                     point,
                     node,
                 } => {
-                    let Some((_, renderer)) = self.current.as_mut().filter(|(p, _)| *p == photo)
-                    else {
+                    let Some(slot) = self.slot(photo) else {
                         continue;
                     };
-                    if let Ok(Some(colour)) =
-                        catch_unwind(AssertUnwindSafe(|| renderer.sample(&graph, at, point, 3)))
-                    {
+                    if let Ok(Some(colour)) = catch_unwind(AssertUnwindSafe(|| {
+                        slot.renderer.sample(&graph, at, point, 3)
+                    })) {
                         (self.notify)(Event::Sample {
                             photo,
                             node,
@@ -372,30 +418,31 @@ impl Worker {
                 }
                 Message::Loupe { photo, loupe } => {
                     // Only the newest matters, and a render queued after it draws it anyway.
-                    if queue
-                        .iter()
-                        .any(|m| matches!(m, Message::Loupe { .. } | Message::Render(_)))
-                    {
+                    let drawn_later = |m: &Message| match m {
+                        Message::Loupe { photo: p, .. } => *p == photo,
+                        Message::Render(r) => r.photo == photo,
+                        _ => false,
+                    };
+                    if queue.iter().any(drawn_later) {
                         continue;
                     }
                     self.loupe(photo, loupe);
                 }
                 Message::Refine { photo, source } => {
-                    let Some((_, renderer)) = self.current.as_mut().filter(|(p, _)| *p == photo)
-                    else {
+                    let Some(slot) = self.slot(photo) else {
                         continue; // The user moved on.
                     };
-                    renderer.replace_source(&source);
+                    slot.renderer.replace_source(&source);
                     drop(source);
-                    if let Some(mut last) = self.last.clone().filter(|r| r.photo == photo) {
+                    if let Some(mut last) = slot.last.clone() {
                         last.inputs.clear();
                         last.quality = Quality::Full;
                         queue.push_front(Message::Render(last));
                     }
                 }
                 Message::Display(transform) => {
-                    if let Some((_, renderer)) = &mut self.current {
-                        renderer.set_display_transform(transform.clone());
+                    for slot in &mut self.slots {
+                        slot.renderer.set_display_transform(transform.clone());
                     }
                     self.display = transform;
                 }
@@ -433,15 +480,18 @@ impl Worker {
         rx: &Receiver<Message>,
         queue: &mut VecDeque<Message>,
     ) {
-        let Some((photo, renderer)) = self.current.as_mut().filter(|(p, _)| *p == request.photo)
-        else {
+        let photo = request.photo;
+        let Some(slot) = self.slots.iter_mut().find(|s| s.photo == photo) else {
             // Its photo is still loading: render it once loaded. Don't keep the UI waiting.
             self.log.record(request.seq, None);
-            self.waiting = Some(request);
+            self.waiting.retain(|r| r.photo != photo);
+            if self.keep.contains(&photo) {
+                self.waiting.push(request);
+            }
             return;
         };
-        let photo = *photo;
-        self.last = Some(request.clone());
+        slot.last = Some(request.clone());
+        let renderer = &mut slot.renderer;
         let viewer = request.viewport.viewer;
         if viewer.0 == 0 || viewer.1 == 0 {
             self.log.record(request.seq, None);
@@ -453,6 +503,7 @@ impl Worker {
         }
         let mut loupe = renderer.set_loupe(request.loupe);
         renderer.set_clip_warning(request.clip[0], request.clip[1]);
+        renderer.set_clipped_only(request.clipped_only);
         renderer.set_mask_overlay(request.overlay);
         renderer.set_compare(
             request
@@ -467,6 +518,7 @@ impl Worker {
         // A proxy first, unless everything is already cached at full resolution (panning):
         // then the full render is just as quick.
         let progressive = request.quality == Quality::Full
+            && !request.settle
             && renderer.proxy_level() > 0
             && !renderer.is_cached(&request.graph, request.view);
         let stages: &[Quality] = if progressive {
@@ -480,7 +532,16 @@ impl Worker {
                     return;
                 }
                 if !queue.is_empty() {
-                    break; // Something newer to do first.
+                    // Something newer to do first; then the rest of this, unless that is this
+                    // photo again.
+                    if !queue
+                        .iter()
+                        .any(|m| matches!(m, Message::Render(r) if r.photo == photo))
+                    {
+                        request.settle = true;
+                        queue.push_back(Message::Render(request));
+                    }
+                    break;
                 }
             }
             let rendered = catch_unwind(AssertUnwindSafe(|| {
@@ -531,7 +592,7 @@ impl Worker {
         let Some((photo, job)) = self.thumbs.pop_front() else {
             return;
         };
-        let Some((_, renderer)) = self.current.as_mut().filter(|(p, _)| *p == photo) else {
+        let Some(Slot { renderer, .. }) = self.slot(photo) else {
             self.thumbs.retain(|(p, _)| *p != photo);
             return;
         };
@@ -551,10 +612,10 @@ impl Worker {
 
     /// Draws the loupe on its own, from the last render.
     fn loupe(&mut self, photo: PhotoKey, loupe: Option<Loupe>) {
-        let Some((_, renderer)) = self.current.as_mut().filter(|(p, _)| *p == photo) else {
+        let Some(Slot { renderer, last, .. }) = self.slot(photo) else {
             return;
         };
-        if let Some(last) = &mut self.last {
+        if let Some(last) = last {
             last.loupe = loupe; // A refined photo renders again with it.
         }
         let texture = renderer.set_loupe(loupe);
@@ -578,7 +639,7 @@ impl Worker {
             view,
             path,
         } = item;
-        if self.current.as_ref().is_some_and(|(p, _)| *p == photo) {
+        if self.slot(photo).is_some() {
             self.export(photo, &graph, view, path, source, settings);
             return;
         }
@@ -631,7 +692,7 @@ impl Worker {
         source: PathBuf,
         settings: graft_export::Settings,
     ) {
-        let Some((_, renderer)) = self.current.as_mut().filter(|(p, _)| *p == photo) else {
+        let Some(Slot { renderer, .. }) = self.slot(photo) else {
             (self.notify)(Event::Exported {
                 path,
                 result: Err("the photo changed before the export started".into()),

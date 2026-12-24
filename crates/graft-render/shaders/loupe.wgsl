@@ -1,5 +1,5 @@
 // The loupe: a rounded square showing the viewed output magnified, drawn into a texture of its
-// own (premultiplied Rgba8Unorm, the viewer texture's encoding) with room for its shadow.
+// own (Rgba8Unorm with straight alpha, as the viewer texture) with room for its shadow.
 //
 // Back to front: a small soft shadow (0 6 16 px, black 30%); the picture, magnified, plainly
 // in the middle and bending near the edge like a loupe's glass (`bulge`); a soft inner shadow
@@ -128,5 +128,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         out = vec4<f32>(c, 1.0) * inside + out * (1.0 - inside);
     }
-    textureStore(dst, id.xy, out);
+    // Worked out premultiplied; stored straight.
+    textureStore(dst, id.xy, vec4<f32>(out.rgb / max(out.a, 1e-4), out.a));
 }

@@ -136,16 +136,19 @@ struct RasterUniform {
 
 const RASTER_WGSL: &str = include_str!("../shaders/mask_raster.wgsl");
 
-/// Bins of [`Renderer::input_histogram`].
+/// Bins of a histogram ([`Renderer::input_histogram`], [`ViewCounts`]).
 pub const HISTOGRAM_BINS: usize = 64;
-/// The histogram pass's buffer: the bins, then the clipped highlight and shadow counts.
-const HISTOGRAM_WORDS: usize = HISTOGRAM_BINS + 2;
+/// Where the channels' bins start in the histogram pass's buffer: after luminance's and the
+/// clipped highlight and shadow counts.
+const HISTOGRAM_CHANNELS: usize = HISTOGRAM_BINS + 2;
+const HISTOGRAM_WORDS: usize = HISTOGRAM_CHANNELS + 3 * HISTOGRAM_BINS;
 
 /// The viewed image's histogram (see [`Renderer::take_view_histogram`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewCounts {
-    /// [`HISTOGRAM_BINS`] bins of luminance^(1/2.2).
-    pub bins: Vec<u32>,
+    /// Red, green and blue (the working space's, as the clipping test's), each
+    /// [`HISTOGRAM_BINS`] bins of value^(1/2.2).
+    pub channels: [Vec<u32>; 3],
     /// Samples a screen shows as 255 in some channel, and as 0 in every channel (the clipping
     /// warning's test).
     pub highlights: u32,
@@ -228,6 +231,13 @@ struct LastView {
     transform: ViewTransform,
 }
 
+/// One end of the range, for [`Renderer::set_clipped_only`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clipped {
+    Highlights,
+    Shadows,
+}
+
 /// Display-pass constants: see `shaders/display.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -236,10 +246,13 @@ struct DisplayUniform {
     step: [f32; 2],
     /// Working space → display primaries.
     rows: [[f32; 4]; 3],
-    /// The clipping warning: highlights, shadows (0 or 1).
+    /// The clipping warning: highlights, shadows (0 or 1); only the clipped highlights (1) or
+    /// the crushed shadows (2).
     clip: [u32; 4],
     /// The split compare's divider (display px; −1: none).
     split: [f32; 4],
+    /// The photo inside its frame: left, top, right, bottom (texels of the level read).
+    photo: [f32; 4],
 }
 
 struct Kernels {
@@ -599,6 +612,7 @@ pub struct Renderer {
     view_histogram: Option<ViewHistogram>,
     /// The viewer's clipping warning: highlights, shadows (display pass only).
     clip_warning: [bool; 2],
+    clipped_only: Option<Clipped>,
     /// The mask (a mask node) tinted over the viewed image (the viewer only).
     mask_overlay: Option<NodeId>,
     /// The split compare: the "before" graph shown left of the divider (display px).
@@ -763,6 +777,7 @@ impl Renderer {
             histogram_key: None,
             view_histogram: None,
             clip_warning: [false; 2],
+            clipped_only: None,
             mask_overlay: None,
             compare: None,
             input_pyramid: None,
@@ -898,16 +913,19 @@ impl Renderer {
         let (viewed, keep, stats) = self.encode_nodes(&mut encoder, graph, view, level);
         // The viewer's clipping warning is the viewer's alone.
         let clip = std::mem::take(&mut self.clip_warning);
+        let only = self.clipped_only.take();
         self.encode_display(
             &mut encoder,
             &viewed,
             None,
             stats.rendered_size,
             output,
+            [0.0, 0.0, 1.0, 1.0],
             &target,
             ViewTransform::stretch(output, (w, h)),
         );
         self.clip_warning = clip;
+        self.clipped_only = only;
         crate::gpu::submit(&self.queue, encoder.finish());
         self.cache.trim(&keep);
         Some(self.readback(&target, 0, 4))
@@ -1011,7 +1029,7 @@ impl Renderer {
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("histogram params"),
-                contents: bytemuck::cast_slice(&[stride, 0, 0, 0]),
+                contents: bytemuck::cast_slice(&[stride, 0, 0, 0, 0, 0, w, h]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
         let kernel = &self.kernels.histogram;
@@ -1054,14 +1072,16 @@ impl Renderer {
         Some(counts)
     }
 
-    /// Counts the viewed image's brightness (as [`Renderer::input_histogram`] does) into the
-    /// view histogram's bins and copies them for reading, unless the last copy hasn't been
-    /// read yet. Returns whether it did.
+    /// Counts the viewed image's red, green and blue (the pass [`Renderer::input_histogram`]
+    /// runs) into the view histogram's bins and copies them for reading, unless the last copy hasn't been
+    /// read yet. Only within `photo` (fractions: [`Graph::inside_frame`]). Returns whether it
+    /// did.
     fn encode_view_histogram(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         viewed: &Viewed,
         size: (u32, u32),
+        photo: [f64; 4],
     ) -> bool {
         let bytes = (HISTOGRAM_WORDS * 4) as u64;
         let h = self.view_histogram.get_or_insert_with(|| ViewHistogram {
@@ -1090,11 +1110,15 @@ impl Renderer {
         };
         // About 512 samples across: plenty for 64 bins, and cheap at any size.
         let stride = size.0.max(size.1).div_ceil(512).max(1);
+        // Whole texels of the photo: none mixed with the frame.
+        let (width, height) = (size.0 as f64, size.1 as f64);
+        let [x0, y0] = [photo[0] * width, photo[1] * height].map(|v| (v - 1e-6).ceil() as u32);
+        let [x1, y1] = [photo[2] * width, photo[3] * height].map(|v| (v + 1e-6).floor() as u32);
         let params = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("view histogram params"),
-                contents: bytemuck::cast_slice(&[stride, 0, 0, 0]),
+                contents: bytemuck::cast_slice(&[stride, 0, 0, 0, x0, y0, x1, y1]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
         let kernel = &self.kernels.histogram;
@@ -1127,8 +1151,8 @@ impl Renderer {
         true
     }
 
-    /// The viewed image's histogram from a recent render ([`HISTOGRAM_BINS`] bins of
-    /// luminance^(1/2.2), and the clipped samples), if it has been read back: waiting for the
+    /// The viewed image's histogram from a recent render (its red, green and blue, and the
+    /// clipped samples), if it has been read back: waiting for the
     /// GPU if `wait`, else only if it is done. Each count is returned once.
     pub fn take_view_histogram(&mut self, wait: bool) -> Option<ViewCounts> {
         let h = self.view_histogram.as_ref()?;
@@ -1156,7 +1180,10 @@ impl Renderer {
         h.read.unmap();
         h.state.store(0, Ordering::Release);
         Some(ViewCounts {
-            bins: words[..HISTOGRAM_BINS].to_vec(),
+            channels: [0, 1, 2].map(|c| {
+                let first = HISTOGRAM_CHANNELS + c * HISTOGRAM_BINS;
+                words[first..first + HISTOGRAM_BINS].to_vec()
+            }),
             highlights: words[HISTOGRAM_BINS],
             shadows: words[HISTOGRAM_BINS + 1],
         })
@@ -1191,6 +1218,13 @@ impl Renderer {
     /// the display texture (only there: never in renders, exports or the loupe).
     pub fn set_clip_warning(&mut self, highlights: bool, shadows: bool) {
         self.clip_warning = [highlights, shadows];
+    }
+
+    /// Shows only the viewed image's clipped highlights (on black) or crushed shadows (on
+    /// white), a channel at a time, in the display texture (`None`: the image). For setting a
+    /// white or black point; like the clipping warning, the viewer's alone.
+    pub fn set_clipped_only(&mut self, end: Option<Clipped>) {
+        self.clipped_only = end;
     }
 
     /// The viewer's mask overlay: mask node `mask`, as it is there, tinted over the viewed
@@ -1253,7 +1287,11 @@ impl Renderer {
                 label: Some("render"),
             });
         let (viewed, mut keep, stats) = self.encode_nodes(&mut encoder, graph, view, level);
-        let counted = self.encode_view_histogram(&mut encoder, &viewed, stats.rendered_size);
+        let photo = match viewed_mask(graph, view) {
+            Some(_) => [0.0, 0.0, 1.0, 1.0],
+            None => graph.inside_frame(view, self.source_size),
+        };
+        let counted = self.encode_view_histogram(&mut encoder, &viewed, stats.rendered_size, photo);
         // The selected mask over it (after the histogram counted it as it is).
         let viewed = match self.mask_overlay.and_then(|m| graph.node(m)) {
             Some(mask) if mask.kind.is_mask() && viewed_mask(graph, view).is_none() => {
@@ -1293,6 +1331,7 @@ impl Renderer {
                 before.as_ref().map(|(b, x)| (b, *x)),
                 stats.rendered_size,
                 output_size,
+                photo,
                 &display,
                 transform,
             );
@@ -1363,7 +1402,8 @@ impl Renderer {
     }
 
     /// Encodes the display pass: the viewed output (rendered at `rendered` pixels, standing for
-    /// `output` pixels at full resolution) placed by `transform` into `target`.
+    /// `output` pixels at full resolution) placed by `transform` into `target`. `photo`: the
+    /// part of it that can count as clipped (fractions: [`Graph::inside_frame`]).
     /// Colours go to the screen's colour space. Returns the pyramid level of the viewed output
     /// it read (levels up to it are built).
     #[allow(clippy::too_many_arguments)]
@@ -1374,6 +1414,7 @@ impl Renderer {
         before: Option<(&Viewed, f32)>,
         rendered: (u32, u32),
         output: (u32, u32),
+        photo: [f64; 4],
         target: &wgpu::Texture,
         transform: ViewTransform,
     ) -> u32 {
@@ -1407,10 +1448,20 @@ impl Renderer {
             clip: [
                 self.clip_warning[0] as u32,
                 self.clip_warning[1] as u32,
-                0,
+                match self.clipped_only {
+                    None => 0,
+                    Some(Clipped::Highlights) => 1,
+                    Some(Clipped::Shadows) => 2,
+                },
                 0,
             ],
             split: [split, 0.0, 0.0, 0.0],
+            photo: [
+                (photo[0] * level.0 as f64 - 1e-3) as f32,
+                (photo[1] * level.1 as f64 - 1e-3) as f32,
+                (photo[2] * level.0 as f64 + 1e-3) as f32,
+                (photo[3] * level.1 as f64 + 1e-3) as f32,
+            ],
         };
         let params = self
             .device

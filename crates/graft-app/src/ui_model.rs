@@ -9,13 +9,14 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use graft_core::{Document, Graph, Node, NodeId, NodeKind, ParamKind, ParamSpec, Value};
+use graft_render::Clipped;
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::layout::{self, BadgeKind, Layout, SocketKind, Target};
 use crate::summary;
 use crate::{
-    BadgeData, CardData, ColumnData, CurvePoint, PlugData, RowData, SocketData, SummaryItem,
-    WireData,
+    BadgeData, CardData, ColumnData, CurvePoint, HistogramShapes, PlugData, RowData, SocketData,
+    SummaryItem, WireData,
 };
 
 /// What the canvas shows besides the graph: which cards are selected, which one is expanded,
@@ -36,6 +37,9 @@ pub struct CanvasState {
     /// `selected_node` has it): the tabs are placed as seen from it until the selection
     /// changes.
     pub shown: Option<(NodeId, Option<NodeId>)>,
+    /// The Blend or Switch whose second input is being connected by hand: the nodes it can't
+    /// read are dimmed.
+    pub wiring: Option<NodeId>,
     /// A Preset node whose picker has a preset hovered: that preset's name (the card shows it,
     /// outlined and dashed, while the photo previews it).
     pub previewing: Option<(NodeId, String)>,
@@ -447,6 +451,9 @@ impl NodeModels {
             shared: users > 1,
             maskable: image && node.kind.maskable(),
             highlight: false,
+            barred: canvas
+                .wiring
+                .is_some_and(|join| !graph.can_connect(join, node.id)),
             image,
             first,
             last,
@@ -605,9 +612,10 @@ fn wire_data(w: &layout::WirePlace) -> WireData {
 }
 
 fn socket_data(s: &layout::SocketPlace, selection: &HashSet<NodeId>) -> SocketData {
-    let (kind, node, has) = match s.kind {
-        SocketKind::Input => (0, None, true),
-        SocketKind::MergeSide { merge, has } => (2, Some(merge), has),
+    let (kind, node, has, from) = match s.kind {
+        SocketKind::Second { join } => (1, Some(join), true, None),
+        SocketKind::MergeSide { merge, has } => (2, Some(merge), has, None),
+        SocketKind::First { join, from } => (3, Some(join), true, from),
     };
     SocketData {
         x: s.x,
@@ -616,6 +624,7 @@ fn socket_data(s: &layout::SocketPlace, selection: &HashSet<NodeId>) -> SocketDa
         kind,
         node: node.map_or(-1, |n| n.0 as i32),
         has,
+        from: from.map_or(-1, |n| n.0 as i32),
         selected: node.is_some_and(|n| selection.contains(&n)),
     }
 }
@@ -1023,39 +1032,149 @@ fn histogram_path(bins: &[u32]) -> String {
     out + " L 1000 1000 Z"
 }
 
-/// The viewed image's histogram (bottom-right): a filled shape and its top line in a 256 × 64
-/// box (y down), each bin's square root, lightly smoothed, the tallest 60 high.
-pub fn view_histogram_paths(bins: &[u32]) -> (String, String) {
-    let n = bins.len();
-    if n < 2 {
-        return (String::new(), String::new());
+/// The end of the range a setting pushes into clipping: with Alt held while its slider is
+/// dragged, the viewer shows only that (Lightroom's Exposure, Highlights and Whites; Shadows and
+/// Blacks; and Grade's levels).
+pub fn clipped_by(kind: NodeKind, key: &str) -> Option<Clipped> {
+    match (kind, key) {
+        (NodeKind::Exposure, "ev" | "whites")
+        | (NodeKind::Contrast, "highlights")
+        | (NodeKind::Grade, "whitepoint" | "gain" | "multiply") => Some(Clipped::Highlights),
+        (NodeKind::Exposure, "blacks")
+        | (NodeKind::Contrast, "shadows")
+        | (NodeKind::Grade, "blackpoint" | "lift" | "offset") => Some(Clipped::Shadows),
+        _ => None,
     }
-    let roots: Vec<f64> = bins.iter().map(|&b| (b as f64).sqrt()).collect();
-    let smooth: Vec<f64> = (0..n)
-        .map(|i| {
-            let at = |j: isize| roots[j.clamp(0, n as isize - 1) as usize];
-            let i = i as isize;
-            (at(i - 1) + 2.0 * at(i) + at(i + 1)) / 4.0
+}
+
+/// The viewed image's histogram (the node area's top) in a 256 × 76 box (y down): red's, green's
+/// and blue's on top of each other, as Lightroom draws them. What lies under all three is grey,
+/// under two their mix, under one its own colour; a line follows the highest. Each bin's square
+/// root, lightly smoothed, the tallest of the three 68 high.
+///
+/// The colours are pieces side by side, each from the next channel down to its own height, not
+/// whole shapes on top of each other: they are see-through, like the grey. A black-and-white
+/// photo has only the grey.
+pub fn view_histogram(channels: &[Vec<u32>; 3]) -> HistogramShapes {
+    let n = channels[0].len();
+    if n < 2 || channels.iter().any(|c| c.len() != n) {
+        return HistogramShapes::default();
+    }
+    let smooth = channels.each_ref().map(|bins| {
+        let at = |j: isize| (bins[j.clamp(0, n as isize - 1) as usize] as f64).sqrt();
+        (0..n as isize)
+            .map(|i| (at(i - 1) + 2.0 * at(i) + at(i + 1)) / 4.0)
+            .collect::<Vec<_>>()
+    });
+    let top = smooth.iter().flatten().copied().fold(0.0, f64::max);
+    if top <= 0.0 {
+        return HistogramShapes::default();
+    }
+    // The three heights at `STEPS` places in each bin: a curve through the middles between the
+    // bins (as wide as the node area, straight pieces from bin to bin would show their corners).
+    const STEPS: usize = 4;
+    let height = |c: usize, k: usize| {
+        let i = (k / STEPS).min(n - 1);
+        let u = (k - i * STEPS) as f64 / STEPS as f64;
+        let v = &smooth[c];
+        let (before, here, after) = (v[i.saturating_sub(1)], v[i], v[(i + 1).min(n - 1)]);
+        let (from, to) = ((before + here) / 2.0, (here + after) / 2.0);
+        let bent = (1.0 - u) * (1.0 - u) * from + 2.0 * u * (1.0 - u) * here + u * u * to;
+        bent / top * 68.0
+    };
+    let last = n * STEPS;
+    let place = |k: usize| k as f64 * 256.0 / last as f64;
+    let mut at: Vec<(f64, [f64; 3])> = Vec::with_capacity(last + 32);
+    for k in 0..=last {
+        let here = (place(k), [0, 1, 2].map(|c| height(c, k)));
+        if let Some(&(x0, h0)) = at.last() {
+            // Where two of them cross on the way, exactly: the colours meet there.
+            let mut crossings: Vec<f64> = [(0, 1), (1, 2), (0, 2)]
+                .into_iter()
+                .filter_map(|(a, b)| {
+                    let (d0, d1) = (h0[a] - h0[b], here.1[a] - here.1[b]);
+                    (d0 * d1 < 0.0).then(|| d0 / (d0 - d1))
+                })
+                .collect();
+            crossings.sort_by(f64::total_cmp);
+            for t in crossings {
+                let mix = |a: f64, b: f64| a + (b - a) * t;
+                let h = [0, 1, 2].map(|c| mix(h0[c], here.1[c]));
+                at.push((mix(x0, here.0), h));
+            }
+        }
+        at.push(here);
+    }
+
+    let lowest = |h: &[f64; 3]| h[0].min(h[1]).min(h[2]);
+    let highest = |h: &[f64; 3]| h[0].max(h[1]).max(h[2]);
+    let mut grey = String::from("M 0 76");
+    let mut line = String::new();
+    for (x, h) in &at {
+        grey += &format!(" L {x:.1} {:.1}", 76.0 - lowest(h));
+        let verb = if line.is_empty() { "M" } else { " L" };
+        line += &format!("{verb} {x:.1} {:.1}", 76.0 - highest(h));
+    }
+    grey += " L 256 76 Z";
+    // Channel `a` alone, or `a` and `b` over the third.
+    let alone = |a: usize| {
+        let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+        histogram_piece(&at, |h| (h[b].max(h[c]), h[a]))
+    };
+    let both = |a: usize, b: usize| {
+        let c = 3 - a - b;
+        histogram_piece(&at, |h| (h[c], h[a].min(h[b])))
+    };
+    HistogramShapes {
+        grey: grey.into(),
+        red: alone(0).into(),
+        green: alone(1).into(),
+        blue: alone(2).into(),
+        yellow: both(0, 1).into(),
+        cyan: both(1, 2).into(),
+        magenta: both(0, 2).into(),
+        line: line.into(),
+    }
+}
+
+/// Where `span` (from, to) of the heights at each place is open: closed shapes, one for each
+/// stretch. Stretches too thin to see are left out.
+fn histogram_piece(at: &[(f64, [f64; 3])], span: impl Fn(&[f64; 3]) -> (f64, f64)) -> String {
+    const THIN: f64 = 0.1;
+    let spans: Vec<(f64, f64, f64)> = at
+        .iter()
+        .map(|(x, h)| {
+            let (from, to) = span(h);
+            (*x, from, to.max(from))
         })
         .collect();
-    let top = smooth.iter().copied().fold(0.0, f64::max).max(1e-9);
-    let points: Vec<(f64, f64)> = smooth
-        .iter()
-        .enumerate()
-        .map(|(i, v)| ((i as f64 + 0.5) * 256.0 / n as f64, 64.0 - v / top * 60.0))
-        .collect();
-    let mut line = String::new();
-    for (i, (x, y)) in points.iter().enumerate() {
-        let verb = if i == 0 { "M" } else { " L" };
-        line += &format!("{verb} {x:.1} {y:.1}");
+    let mut out = String::new();
+    // From one closed place to the next, both in it.
+    let mut start = 0;
+    for end in 1..spans.len() {
+        let closed = spans[end].2 <= spans[end].1;
+        if !closed && end + 1 < spans.len() {
+            continue;
+        }
+        let stretch = &spans[start..=end];
+        start = end;
+        if stretch.iter().all(|(_, from, to)| to - from < THIN) {
+            continue;
+        }
+        for (i, (x, _, to)) in stretch.iter().enumerate() {
+            let verb = match (i, out.is_empty()) {
+                (0, true) => "M",
+                (0, false) => " M",
+                _ => " L",
+            };
+            out += &format!("{verb} {x:.1} {:.1}", 76.0 - to);
+        }
+        for (x, from, _) in stretch.iter().rev() {
+            out += &format!(" L {x:.1} {:.1}", 76.0 - from);
+        }
+        out += " Z";
     }
-    let fill = format!(
-        "M 0 64 L 0 {:.1} {} L 256 {:.1} L 256 64 Z",
-        points[0].1,
-        line.replacen('M', "L", 1),
-        points[n - 1].1
-    );
-    (fill, line)
+    out
 }
 
 /// The curve as path commands in a 1000 × 1000 box, y down.
@@ -1635,18 +1754,79 @@ mod tests {
     }
 
     #[test]
+    fn alt_shows_what_a_slider_clips() {
+        use Clipped::{Highlights, Shadows};
+        let ends = [
+            (NodeKind::Exposure, "whites", Some(Highlights)),
+            (NodeKind::Exposure, "blacks", Some(Shadows)),
+            (NodeKind::Grade, "whitepoint", Some(Highlights)),
+            (NodeKind::Grade, "blackpoint", Some(Shadows)),
+            (NodeKind::Contrast, "contrast", None),
+            (NodeKind::Grain, "amount", None),
+        ];
+        for (kind, key, end) in ends {
+            assert!(kind.spec().param(key).is_some(), "{kind:?} {key}");
+            assert_eq!(clipped_by(kind, key), end, "{kind:?} {key}");
+        }
+        for key in ["gain", "multiply", "lift", "offset"] {
+            assert!(NodeKind::Grade.spec().param(key).is_some(), "{key}");
+        }
+    }
+
+    #[test]
     fn the_viewed_histogram_is_a_soft_shape() {
-        let (fill, line) = view_histogram_paths(&[100; 64]);
-        assert!(fill.starts_with("M 0 64 L 0 4.0"));
-        assert!(fill.ends_with("L 256 4.0 L 256 64 Z"));
-        assert!(line.starts_with("M 2.0 4.0 L 6.0 4.0"));
+        let grey = |bins: &[u32]| view_histogram(&[bins.to_vec(), bins.to_vec(), bins.to_vec()]);
+        let flat = grey(&[100; 64]);
+        // From edge to edge of the box, standing on its bottom.
+        assert!(
+            flat.grey.starts_with("M 0 76 L 0.0 8.0 L 1.0 8.0"),
+            "{}",
+            flat.grey
+        );
+        assert!(flat.grey.ends_with(" L 256.0 8.0 L 256 76 Z"));
+        assert!(flat.line.starts_with("M 0.0 8.0 L 1.0 8.0"));
+        assert!(flat.line.ends_with(" L 256.0 8.0"));
+        // No colours in a black-and-white photo.
+        for colour in [
+            &flat.red,
+            &flat.green,
+            &flat.blue,
+            &flat.yellow,
+            &flat.cyan,
+            &flat.magenta,
+        ] {
+            assert_eq!(colour, "");
+        }
         // Square roots: a quarter of the count stands half as tall (then smoothed with its
-        // neighbours: 15 of 20).
+        // neighbours).
         let mut bins = [400u32; 64];
         bins[10] = 100;
-        let (_, line) = view_histogram_paths(&bins);
-        assert!(line.contains("L 42.0 19.0"), "{line}");
-        assert_eq!(view_histogram_paths(&[]), (String::new(), String::new()));
+        let dip = grey(&bins);
+        assert!(dip.line.contains("L 42.0 22.9"), "{}", dip.line);
+        assert_eq!(grey(&[]), HistogramShapes::default());
+        assert_eq!(grey(&[0; 64]), HistogramShapes::default());
+    }
+
+    #[test]
+    fn the_viewed_histogram_shows_which_channel_stands_out() {
+        // Red has the right half, green all of it, blue none.
+        let red: Vec<u32> = (0..64).map(|i| if i < 32 { 0 } else { 100 }).collect();
+        let shapes = view_histogram(&[red, vec![100; 64], vec![0; 64]]);
+        // Green alone on the left, with red (yellow) on the right.
+        assert!(shapes.green.starts_with("M 0.0 8.0"), "{}", shapes.green);
+        assert!(!shapes.green.contains(" 200.0 "), "{}", shapes.green);
+        assert!(shapes.yellow.contains(" 200.0 8.0"), "{}", shapes.yellow);
+        assert!(!shapes.yellow.contains(" 60.0 8.0"), "{}", shapes.yellow);
+        for none in [&shapes.red, &shapes.blue, &shapes.cyan, &shapes.magenta] {
+            assert_eq!(none, "");
+        }
+        // Two that cross meet in one place, nothing between them.
+        let up: Vec<u32> = (0..64).map(|i| i * i).collect();
+        let down: Vec<u32> = up.iter().rev().copied().collect();
+        let crossed = view_histogram(&[up, down.clone(), down]);
+        assert!(crossed.red.contains(" 128.0 "), "{}", crossed.red);
+        assert!(crossed.cyan.contains(" 128.0 "), "{}", crossed.cyan);
+        assert_eq!(crossed.green, "");
     }
 
     #[test]

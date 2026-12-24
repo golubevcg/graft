@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bench;
+mod compare;
 mod crop_tool;
 mod display_profile;
 mod gpu_gate;
@@ -43,7 +44,8 @@ use graft_core::{
 };
 use graft_library::{Catalog, GroupId, PhotoId, Source, ThumbnailCache};
 use graft_render::{
-    Gpu, GpuOptions, Loupe, LoupePlacement, LoupeZoom, Quality, RenderInfo, ViewTransform, wgpu,
+    Clipped, Gpu, GpuOptions, Loupe, LoupePlacement, LoupeZoom, Quality, RenderInfo, ViewTransform,
+    wgpu,
 };
 use slint::wgpu_30::WGPUConfiguration;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
@@ -259,6 +261,8 @@ struct State {
     ladder: Option<Ladder>,
     /// A node being dragged to another wire.
     node_move: Option<NodeId>,
+    /// The second input being connected by hand.
+    wire: Option<Wire>,
     /// A drawn mask being drawn.
     draw: Option<Draw>,
     /// A curve point being dragged.
@@ -280,6 +284,10 @@ struct State {
     guides: guides::Guides,
     /// The viewer's clipping warning: highlights, shadows.
     clip: [bool; 2],
+    /// The slider being dragged, and whether Alt is held: on a white or black point's, the
+    /// viewer shows only what clips (`ui_model::clipped_by`).
+    dragging: Option<(NodeId, String)>,
+    alt: bool,
     /// The Crop node the viewer last showed with the crop tool (the whole turned photo).
     crop_shown: Option<NodeId>,
     /// The mask the viewer last showed over the photo (`overlay_mask`).
@@ -288,9 +296,15 @@ struct State {
     split: Option<f32>,
     /// `\` held: when it went down, and whether the original was showing then.
     before_key: Option<(Instant, bool)>,
+    /// The photo alone on the whole screen (F): the zoom and pan it left, to go back to.
+    full: Option<Zoom>,
+    /// F held: when it went down, and whether the full screen was on then.
+    full_key: Option<(Instant, bool)>,
     /// Photos picked in the strip (Ctrl / Shift-click), the current one among them: what a
     /// paste, a sync or a preset goes to.
     picked: Vec<PhotoId>,
+    /// Two of them compared, and what the render thread holds.
+    compare: compare::Compare,
     /// Copied: a whole edit's graph, or selected nodes as a chain (`false`).
     clipboard: Option<(Graph, bool)>,
     /// The folder of the last export (Export again repeats it there), and a batch being
@@ -520,6 +534,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         fit_window: false,
         ladder: None,
         node_move: None,
+        wire: None,
         draw: None,
         curve: None,
         histograms: HashMap::new(),
@@ -533,7 +548,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         crop_drag: None,
         split: None,
         before_key: None,
+        full: None,
+        full_key: None,
         picked: Vec::new(),
+        compare: compare::Compare::default(),
         clipboard: None,
         last_export: None,
         batch: None,
@@ -544,6 +562,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             load_setting(settings_file_for_guides.as_deref(), "guides").map_or(0, |g| g as i32),
         ),
         clip: [false; 2],
+        dragging: None,
+        alt: false,
     }));
     UI.with(|ui| *ui.borrow_mut() = Some((state.clone(), app.as_weak())));
     {
@@ -577,6 +597,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     photos::wire(&app, &state);
     presets_ui::wire(&app, &state);
     wire_viewer_callbacks(&app, &state);
+    compare::wire(&app);
 
     app.window().set_rendering_notifier({
         let (state, probe, app) = (state.clone(), probe.clone(), app.as_weak());
@@ -624,14 +645,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     app.set_custom_frame(custom_frame);
     app.set_frame_choice(title_bar::custom_available());
     app.set_system_title_bar(system_bar);
-    // The viewer's background (0 the workspace's, 1 mid grey, 2 black).
+    // The viewer's background (`Backgrounds` in common.slint: 0 the workspace's).
     let viewer_background = state
         .borrow()
         .settings_file
         .as_deref()
         .and_then(|f| load_setting(Some(f), "viewer_background"))
         .unwrap_or(0.0);
-    app.set_viewer_background((viewer_background as i32).clamp(0, 2));
+    app.set_viewer_background((viewer_background as i32).clamp(0, 5));
     // The workspace's paper: its tile, made once, on the workspace's grey; shown unless turned
     // off (View menu).
     let bg = app.global::<Theme>().get_bg();
@@ -849,7 +870,8 @@ fn wire_library_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
     };
 
     // A click on a thumbnail in the strip (0), with Ctrl (1: picks it, or drops it), with
-    // Shift (2: picks the run from the current one).
+    // Shift (2: picks the run from the current one). A click on the other of two picked opens
+    // it, and both stay picked (`compare`); on the open one, it alone is.
     app.on_select_photo({
         let (state, weak) = (state.clone(), app.as_weak());
         move |id, mode| {
@@ -882,7 +904,11 @@ fn wire_library_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
                     photos::refresh_list(app, s);
                 }
                 _ => {
-                    s.picked = vec![id];
+                    if compare::swaps(s, id) {
+                        s.compare.on = true;
+                    } else {
+                        s.picked = vec![id];
+                    }
                     select_photo(app, s, id);
                     photos::refresh_list(app, s);
                 }
@@ -1320,6 +1346,8 @@ fn set_raw_start(app: &AppWindow, s: &mut State, id: PhotoId, ev: f64) {
         refresh_nodes(app, s);
         schedule_save(s);
         request(app, s, Quality::Full);
+    } else {
+        compare::request_other(app, s);
     }
 }
 
@@ -1426,29 +1454,58 @@ fn select_photo(app: &AppWindow, s: &mut State, id: PhotoId) {
     if s.photo == Some(id) {
         return;
     }
+    // From one of two being compared to the other: it shows at once, zoomed as the first, with
+    // the same node open if it has it.
+    let swap = compare::swaps(s, id);
+    let open = s.canvas.expanded;
+    let was = open.and_then(|n| Some(current_doc(s)?.graph().node(n)?.kind));
     if let Some(previous) = s.photo {
         capture_layout(app, s);
         save_edit_now(s, previous);
     }
     renew_untouched(s, id);
     s.draw = None;
-    s.photo = Some(id);
+    let previous = s.photo.replace(id);
     load_edit(app, s, id, &path);
-    let first = current_doc(s).and_then(first_to_open);
+    let first = match open {
+        None if swap => None,
+        Some(n)
+            if swap
+                && current_doc(s)
+                    .and_then(|d| d.graph().node(n))
+                    .is_some_and(|n| Some(n.kind) == was) =>
+        {
+            open
+        }
+        _ => current_doc(s).and_then(first_to_open),
+    };
     s.canvas = ui_model::CanvasState::default();
     expand(s, first);
     s.shown = None;
     app.set_loupe_shown(false);
-    app.set_histogram_fill("".into());
-    app.set_histogram_line("".into());
+    app.set_histogram(Default::default());
     app.set_has_photo(true);
-    app.set_show_placeholder(true);
     app.set_placeholder(s.thumbs.get(&id).cloned().unwrap_or_default());
+    let view = compare::view(s, id).filter(|_| swap);
+    app.set_show_placeholder(view.is_none());
     refresh_nodes(app, s);
+    let zoom = previous.map(|p| (compare::linked_zoom(s, p, id), s.full));
     restore_layout(app, s);
+    if let Some((zoom, full)) = zoom.filter(|_| swap) {
+        (s.zoom, s.full) = (zoom, full);
+        app.set_zoomed(matches!(s.zoom, Zoom::At { .. }));
+    }
     photos::refresh_list(app, s);
     photos::remember_photo(s, id);
-    s.loader.load(id.0, path);
+    compare::hold(s);
+    if let Some(view) = view {
+        app.set_photo(view.image);
+        place(app, s, view.size, view.transform, view.output);
+        if let Some(counts) = view.histogram {
+            show_histogram(app, &counts);
+        }
+    }
+    compare::show_other(app, s);
     request(app, s, Quality::Full);
 }
 
@@ -1485,9 +1542,10 @@ fn load_edit(app: &AppWindow, s: &mut State, id: PhotoId, path: &Path) {
     presets_ui::follow_in(s, id);
 }
 
-/// What a paste, a sync or a preset goes to: the photos picked in the strip, or the current.
+/// What stars, a paste or a preset go to: the photos picked in the strip, or the current one
+/// (two being compared: the open one, so they can be told apart).
 fn targets(s: &State) -> Vec<PhotoId> {
-    if s.picked.len() > 1 {
+    if s.picked.len() > 1 && !s.compare.on {
         s.picked.clone()
     } else {
         s.photo.into_iter().collect()
@@ -1544,7 +1602,9 @@ fn after_replace(app: &AppWindow, s: &mut State) {
 
 fn clear_photo(app: &AppWindow, s: &mut State) {
     set_loupe_on(app, s, false);
+    set_full(app, s, false);
     s.photo = None;
+    compare::hold(s);
     s.canvas = ui_model::CanvasState::default();
     s.shown = None;
     app.set_has_photo(false);
@@ -1834,23 +1894,47 @@ fn wire_node_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
     });
 
     app.on_drag_start({
-        let state = state.clone();
-        move |_, _| {
+        let (state, app) = (state.clone(), app.as_weak());
+        move |id, key| {
+            let Some(app) = app.upgrade() else { return };
             let mut s = state.borrow_mut();
             if let Some(edit) = s.photo.and_then(|p| s.edits.get_mut(&p)) {
                 // One slider drag = one undo step.
                 let _ = edit.doc.begin_gesture();
             }
+            let was = clipped_only(&s);
+            s.dragging = Some((NodeId(id as u32), key.into()));
+            if clipped_only(&s) != was {
+                request(&app, &mut s, Quality::Full);
+            }
+        }
+    });
+
+    // Alt pressed or let go while a slider is dragged.
+    app.on_alt_changed({
+        let (state, app) = (state.clone(), app.as_weak());
+        move |held| {
+            let Some(app) = app.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            let was = clipped_only(&s);
+            s.alt = held;
+            if clipped_only(&s) != was {
+                request(&app, &mut s, Quality::Full);
+            }
         }
     });
 
     app.on_drag_end(handler(|app, s| {
+        let only = clipped_only(s).is_some();
+        s.dragging = None;
         let Some(edit) = s.photo.and_then(|p| s.edits.get_mut(&p)) else {
             return;
         };
         if edit.doc.in_gesture() {
             edit.doc.end_gesture();
             schedule_save(s);
+            request(app, s, Quality::Full);
+        } else if only {
             request(app, s, Quality::Full);
         }
     }));
@@ -2158,6 +2242,7 @@ fn wire_node_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
 
     wire_ladder_callbacks(app, state);
     wire_layout_callbacks(app, state);
+    wire_connect_callbacks(app, state);
     wire_draw_callbacks(app, state);
     wire_curve_callbacks(app, state);
 
@@ -2360,7 +2445,8 @@ fn wire_node_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
                 return;
             };
             let (graph, preset) = ((**doc.graph()).clone(), doc.preset().map(str::to_string));
-            let others: Vec<PhotoId> = targets(&s).into_iter().filter(|p| *p != current).collect();
+            let others: Vec<PhotoId> =
+                (s.picked.iter().copied().filter(|p| *p != current)).collect();
             if others.is_empty() {
                 show_message(
                     &app,
@@ -2384,6 +2470,7 @@ fn wire_node_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
                 &mut s,
                 format!("Synced to {n} photo{}", if n == 1 { "" } else { "s" }),
             );
+            compare::request_other(&app, &mut s);
         }
     });
 
@@ -3471,15 +3558,124 @@ fn wire_layout_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
     });
 }
 
+/// A Blend's or Switch's second input dragged by hand: the graph is shown whole meanwhile, its
+/// open node closed.
+struct Wire {
+    join: NodeId,
+    /// The node that was open, to open again.
+    open: Option<NodeId>,
+    /// The node under the pointer, if the input can read it.
+    to: Option<NodeId>,
+}
+
+/// How far from a node (base units) a wire can be let go and still connect to it.
+const WIRE_REACH: f32 = 12.0;
+
+fn wire_connect_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
+    app.on_wire_start({
+        let (state, weak) = (state.clone(), app.as_weak());
+        move |join| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            let join = NodeId(join as u32);
+            s.wire = Some(Wire {
+                join,
+                open: s.canvas.expanded.take(),
+                to: None,
+            });
+            s.canvas.wiring = Some(join);
+            refresh_gliding(&app, &mut s);
+            if let Some(card) = s.models.layout().card(join) {
+                app.set_wire_x0(card.x + layout::second_at());
+                app.set_wire_y0(card.y);
+            }
+            show_wire(&app, &s);
+        }
+    });
+
+    // The pointer moved (base units), or the graph under it did.
+    app.on_wire_move({
+        let (state, weak) = (state.clone(), app.as_weak());
+        move |x, y| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            let Some(join) = s.wire.as_ref().map(|w| w.join) else {
+                return;
+            };
+            let near = s
+                .models
+                .layout()
+                .image_card_near([x, y], WIRE_REACH)
+                .map(|c| c.id);
+            let to =
+                near.filter(|id| current_doc(&s).is_some_and(|d| d.graph().can_connect(join, *id)));
+            if let Some(wire) = &mut s.wire
+                && wire.to != to
+            {
+                wire.to = to;
+                show_wire(&app, &s);
+            }
+        }
+    });
+
+    // Let go (`connect`), or given up.
+    app.on_wire_end({
+        let (state, weak) = (state.clone(), app.as_weak());
+        move |connect| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            let Some(wire) = s.wire.take() else { return };
+            s.canvas.wiring = None;
+            s.canvas.expanded = wire.open;
+            let read = current_doc(&s)
+                .and_then(|d| d.graph().node(wire.join))
+                .and_then(|n| n.second);
+            glide_cards(&app, None);
+            if let Some(second) = wire.to.filter(|to| connect && read != Some(*to)) {
+                let id = wire.join;
+                apply(&app, &mut s, Command::Connect { id, second });
+            }
+            refresh_nodes(&app, &mut s);
+        }
+    });
+}
+
+/// Where the wire being drawn goes: the node it would connect to (its output, base units), and
+/// what letting go does.
+fn show_wire(app: &AppWindow, s: &State) {
+    let Some(wire) = &s.wire else { return };
+    let title = |id: NodeId| {
+        current_doc(s)
+            .and_then(|d| d.graph().node(id))
+            .map_or("?", ui_model::node_title)
+    };
+    let card = wire.to.and_then(|id| s.models.layout().card(id));
+    app.set_wire_to(card.map_or(-1, |c| c.id.0 as i32));
+    if let Some(card) = card {
+        app.set_wire_x1(card.x + layout::image_at());
+        app.set_wire_y1(card.y + card.h);
+    }
+    app.set_wire_tip(
+        match wire.to {
+            Some(id) => format!("{} \u{2192} {}", title(id), title(wire.join)),
+            None => format!("Drop on the node {} should read", title(wire.join)),
+        }
+        .into(),
+    );
+}
+
 /// Stores the viewer's zoom and pan and the node canvas's place in the current photo's
 /// layout (node moves are stored as they happen).
 fn capture_layout(app: &AppWindow, s: &mut State) {
-    let zoom = s.zoom;
+    let zoom = s.full.unwrap_or(s.zoom);
+    // (Two compared share theirs: each keeps its own.)
+    let shared = s.compare.pair.is_some();
     let Some(edit) = s.photo.and_then(|p| s.edits.get_mut(&p)) else {
         return;
     };
     let mut layout = edit.doc.layout().clone();
     layout.view = match zoom {
+        _ if shared => layout.view,
         Zoom::Fit => None,
         Zoom::At { scale, center } => Some(ViewLayout {
             scale,
@@ -3503,6 +3699,10 @@ fn restore_layout(app: &AppWindow, s: &mut State) {
         scale: v.scale,
         center: (v.center[0], v.center[1]),
     });
+    // Full screen: fitted, its own view for afterwards.
+    if s.full.is_some() {
+        s.full = Some(std::mem::replace(&mut s.zoom, Zoom::Fit));
+    }
     app.set_zoomed(matches!(s.zoom, Zoom::At { .. }));
     match layout.canvas {
         None => app.invoke_frame_nodes(),
@@ -4652,13 +4852,18 @@ fn wire_viewer_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
         }
     });
 
-    // The clipping warning (button, J, the histogram's triangles): drawn by the display pass.
+    // The clipping warning (button, J, the histogram's corner buttons, or the pointer over one
+    // of those): drawn by the display pass.
     app.on_clip_changed({
         let (state, weak) = (state.clone(), app.as_weak());
         move || {
             let Some(app) = weak.upgrade() else { return };
             let mut s = state.borrow_mut();
-            s.clip = [app.get_clip_highlights(), app.get_clip_shadows()];
+            let peek = app.get_clip_peek();
+            s.clip = [
+                app.get_clip_highlights() || peek == 2,
+                app.get_clip_shadows() || peek == 1,
+            ];
             request(&app, &mut s, Quality::Full);
         }
     });
@@ -4692,6 +4897,63 @@ fn wire_viewer_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
                 if held != was && s.before {
                     set_before(&app, &mut s, false);
                 }
+            }
+        }
+    });
+
+    // F: held, the full screen lasts until it is let go; tapped, it toggles.
+    app.on_full_key({
+        let (state, weak) = (state.clone(), app.as_weak());
+        move |down| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            if down {
+                if s.full_key.is_none() {
+                    s.full_key = Some((Instant::now(), s.full.is_some()));
+                    set_full(&app, &mut s, true);
+                }
+            } else if let Some((at, was)) = s.full_key.take() {
+                let held = at.elapsed() >= Duration::from_millis(300);
+                if held != was {
+                    set_full(&app, &mut s, false);
+                } else if s.full.is_some() {
+                    show_message(&app, &mut s, "F or Esc leaves the full screen".into());
+                }
+            }
+        }
+    });
+
+    app.on_toggle_full({
+        let (state, weak) = (state.clone(), app.as_weak());
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            let on = s.full.is_none();
+            set_full(&app, &mut s, on);
+        }
+    });
+
+    // The arrows in full screen: the next photo of the strip, or the one before (of two picked:
+    // B, or A).
+    app.on_step_photo({
+        let (state, weak) = (state.clone(), app.as_weak());
+        move |step| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            if s.compare.pair.is_some() {
+                compare::show(&app, &mut s, i32::from(step > 0));
+                return;
+            }
+            let at = s
+                .photo
+                .and_then(|p| s.browse.list.iter().position(|q| *q == p));
+            let next = at
+                .and_then(|i| i.checked_add_signed(step as isize))
+                .and_then(|i| s.browse.list.get(i).copied());
+            if let Some(id) = next {
+                s.picked = vec![id];
+                select_photo(&app, &mut s, id);
+                photos::refresh_list(&app, &mut s);
             }
         }
     });
@@ -4743,6 +5005,30 @@ fn wire_viewer_callbacks(app: &AppWindow, state: &Rc<RefCell<State>>) {
     });
 }
 
+/// The photo alone on the whole screen, fitted, or back to the window with the zoom it had.
+fn set_full(app: &AppWindow, s: &mut State, on: bool) {
+    if s.full.is_some() == on || (on && s.photo.is_none()) {
+        return;
+    }
+    s.zoom = if on {
+        s.full = Some(s.zoom);
+        Zoom::Fit
+    } else {
+        s.full.take().unwrap_or(Zoom::Fit)
+    };
+    app.set_zoomed(matches!(s.zoom, Zoom::At { .. }));
+    app.set_photo_only(on);
+    update_status(app, s);
+    // At once in the window as it is; again as it grows or shrinks (`viewer-resized`).
+    request(app, s, Quality::Full);
+    // Outside this borrow: the window's events come while it changes.
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        if let Some(app) = app_handle() {
+            title_bar::set_full(&app, on);
+        }
+    });
+}
+
 /// Full-resolution size of the viewed output (from the frame on screen).
 fn output_size(s: &State) -> Option<(u32, u32)> {
     s.shown.map(|(_, output)| output)
@@ -4770,8 +5056,11 @@ fn request(app: &AppWindow, s: &mut State, quality: Quality) {
     };
     let graph = for_photo(s, photo, graph);
     s.viewport.viewer = viewer_physical(app);
-    s.viewport.margin = FIT_MARGIN * app.window().scale_factor() as f64;
-    s.viewport.room = (TOOLBAR_ROOM - FIT_MARGIN) * app.window().scale_factor() as f64;
+    // Full screen: to the edges, no toolbar.
+    let framed = if s.full.is_some() { 0.0 } else { 1.0 };
+    let unit = framed * app.window().scale_factor() as f64;
+    s.viewport.margin = FIT_MARGIN * unit;
+    s.viewport.room = (TOOLBAR_ROOM - FIT_MARGIN) * unit;
     let loupe = loupe_request(app, s);
     s.sent_seq += 1;
     s.render.send(Message::Render(Request {
@@ -4786,9 +5075,20 @@ fn request(app: &AppWindow, s: &mut State, quality: Quality) {
         loupe,
         histogram: selected_curve(s),
         clip: s.clip,
+        clipped_only: clipped_only(s),
         overlay: overlay_mask(s).filter(|_| !s.before && crop_tool(s).is_none()),
         split: s.split.filter(|_| !s.before && crop_tool(s).is_none()),
+        settle: false,
     }));
+    compare::request_other(app, s);
+}
+
+/// What the viewer shows alone while a white or black point's slider is dragged with Alt held:
+/// the clipped highlights or the crushed shadows.
+fn clipped_only(s: &State) -> Option<Clipped> {
+    let (id, key) = s.dragging.as_ref().filter(|_| s.alt)?;
+    let node = current_doc(s)?.graph().node(*id)?;
+    ui_model::clipped_by(node.kind, key)
 }
 
 /// The mask shown over the photo: the mask node open, or the one selected alone (so drawing
@@ -5154,6 +5454,8 @@ fn on_render_event(event: Event) {
                 refresh_nodes(app, s);
                 presets_ui::photo_loaded(s);
             }
+            // Its size is known now: two side by side line up.
+            compare::request_other(app, s);
         }
         Event::Thumb {
             photo,
@@ -5164,13 +5466,9 @@ fn on_render_event(event: Event) {
         } => presets_ui::thumb_ready(s, photo, &key, (width, height), &rgba),
         Event::ViewHistogram { photo, counts } => {
             if s.photo.map(|p| p.0) == Some(photo) {
-                let (fill, line) = ui_model::view_histogram_paths(&counts.bins);
-                app.set_histogram_fill(fill.into());
-                app.set_histogram_line(line.into());
-                // The histogram's clipping triangles.
-                app.set_clipped_highlights(counts.highlights > 0);
-                app.set_clipped_shadows(counts.shadows > 0);
+                show_histogram(app, &counts);
             }
+            compare::keep_histogram(s, PhotoId(photo), Rc::new(counts));
         }
         Event::Sample {
             photo,
@@ -5213,53 +5511,39 @@ fn on_render_event(event: Event) {
     });
 }
 
+/// The viewed image's histogram, and whether its clipping buttons have something to show.
+fn show_histogram(app: &AppWindow, counts: &graft_render::ViewCounts) {
+    app.set_histogram(ui_model::view_histogram(&counts.channels));
+    app.set_clipped_highlights(counts.highlights > 0);
+    app.set_clipped_shadows(counts.shadows > 0);
+}
+
 fn show_frame(app: &AppWindow, s: &mut State, frame: Frame) {
-    if s.photo.map(|p| p.0) != Some(frame.photo) {
+    let id = PhotoId(frame.photo);
+    let image = match frame.texture.map(slint::Image::try_from).transpose() {
+        Ok(image) => image,
+        Err(e) => {
+            eprintln!("[graft] cannot import display texture into Slint: {e}");
+            return;
+        }
+    };
+    let output = frame.info.output_size;
+    let (size, transform) = (frame.display_size, frame.transform);
+    if !compare::keep_frame(s, id, image.clone(), size, transform, output) {
         return; // A frame of the previous photo.
     }
-    if let Some(texture) = frame.texture {
-        match slint::Image::try_from(texture) {
-            Ok(image) => app.set_photo(image),
-            Err(e) => {
-                eprintln!("[graft] cannot import display texture into Slint: {e}");
-                return;
-            }
-        }
+    if s.photo != Some(id) {
+        compare::show_other(app, s);
+        app.window().request_redraw();
+        return;
+    }
+    if let Some(image) = image {
+        app.set_photo(image);
     }
     if let Some(placement) = frame.info.loupe {
         show_loupe(app, s, frame.loupe, placement);
     }
-    // The texture covers the viewer area at whole physical pixels, so Slint draws it 1:1.
-    let sf = app.window().scale_factor();
-    let x = (app.get_viewer_x() * sf).round();
-    let y = (app.get_viewer_y() * sf).round();
-    app.set_photo_x(x / sf);
-    app.set_photo_y(y / sf);
-    app.set_photo_width(frame.display_size.0 as f32 / sf);
-    app.set_photo_height(frame.display_size.1 as f32 / sf);
-    let output = frame.info.output_size;
-    let viewport = Viewport {
-        viewer: frame.display_size,
-        ..s.viewport
-    };
-    let (rx, ry, rw, rh) = viewport.photo_rect(&frame.transform, output);
-    app.set_rect_x(rx as f32 / sf);
-    app.set_rect_y(ry as f32 / sf);
-    app.set_rect_w(rw as f32 / sf);
-    app.set_rect_h(rh as f32 / sf);
-    // The whole image (beyond the viewer while zoomed in): where the guides go.
-    let t = &frame.transform;
-    app.set_image_x((-t.origin.0 * t.scale.0) as f32 / sf);
-    app.set_image_y((-t.origin.1 * t.scale.1) as f32 / sf);
-    app.set_image_w((output.0 as f64 * t.scale.0) as f32 / sf);
-    app.set_image_h((output.1 as f64 * t.scale.1) as f32 / sf);
-    app.set_zoomed(matches!(s.zoom, Zoom::At { .. }));
-    app.set_show_placeholder(false);
-    s.shown = Some((frame.transform, output));
-    update_status(app, s);
-    update_guides(app, s);
-    update_crop(app, s);
-    update_draw(app, s);
+    place(app, s, size, transform, output);
     if frame.info.quality == Quality::Proxy {
         bench::note_drag_render(frame.info.level, frame.info.rendered_size);
     }
@@ -5267,6 +5551,47 @@ fn show_frame(app: &AppWindow, s: &mut State, frame: Frame) {
     // Usually the frame that claimed this submission has already been drawn; if not (or
     // for the full-resolution follow-up), draw again.
     app.window().request_redraw();
+}
+
+/// Where the open photo is in the viewer, as last drawn: a texture of `size` showing its output
+/// (of size `output`) through `transform`. And what is drawn over it.
+fn place(
+    app: &AppWindow,
+    s: &mut State,
+    size: (u32, u32),
+    transform: ViewTransform,
+    output: (u32, u32),
+) {
+    // The texture covers the viewer area at whole physical pixels, so Slint draws it 1:1.
+    let sf = app.window().scale_factor();
+    let x = (app.get_viewer_x() * sf).round();
+    let y = (app.get_viewer_y() * sf).round();
+    app.set_photo_x(x / sf);
+    app.set_photo_y(y / sf);
+    app.set_photo_width(size.0 as f32 / sf);
+    app.set_photo_height(size.1 as f32 / sf);
+    let viewport = Viewport {
+        viewer: size,
+        ..s.viewport
+    };
+    let (rx, ry, rw, rh) = viewport.photo_rect(&transform, output);
+    app.set_rect_x(rx as f32 / sf);
+    app.set_rect_y(ry as f32 / sf);
+    app.set_rect_w(rw as f32 / sf);
+    app.set_rect_h(rh as f32 / sf);
+    // The whole image (beyond the viewer while zoomed in): where the guides go.
+    let t = &transform;
+    app.set_image_x((-t.origin.0 * t.scale.0) as f32 / sf);
+    app.set_image_y((-t.origin.1 * t.scale.1) as f32 / sf);
+    app.set_image_w((output.0 as f64 * t.scale.0) as f32 / sf);
+    app.set_image_h((output.1 as f64 * t.scale.1) as f32 / sf);
+    app.set_zoomed(matches!(s.zoom, Zoom::At { .. }));
+    app.set_show_placeholder(false);
+    s.shown = Some((transform, output));
+    update_status(app, s);
+    update_guides(app, s);
+    update_crop(app, s);
+    update_draw(app, s);
 }
 
 /// Events from the decode and thumbnail threads (run on the UI thread).
@@ -5309,7 +5634,10 @@ fn on_load_event(event: LoadEvent) {
             }
         }
         LoadEvent::Failed { photo, message } => {
-            if s.photo.map(|p| p.0) == Some(photo) {
+            compare::failed(s, PhotoId(photo));
+            if s.photo.map(|p| p.0) == Some(photo)
+                || compare::letter(s.compare.pair, PhotoId(photo)) != 0
+            {
                 show_message(app, s, format!("Can't open {message}"));
             }
         }
@@ -5336,6 +5664,7 @@ fn viewer_physical(app: &AppWindow) -> (u32, u32) {
 /// callbacks as the UI. Several nodes:
 /// `|` between them (the last stays open); `panel=440` alone makes the node area that wide,
 /// `zoom=0.45` alone zooms the node canvas (as Ctrl and the wheel would, from its home),
+/// `strip=2` clicks the strip's third photo (`strip=2,1` with Ctrl, `strip=2,2` with Shift),
 /// `photo=100` (or 200) zooms the photo, `wheel=x,y,-120` turns the wheel over the photo there
 /// (logical px in the viewer; negative zooms out), `pan=-180,0` moves the node canvas (once any
 /// glide is over). `focus` opens the node's mask (as a click on its
@@ -5347,10 +5676,12 @@ fn viewer_physical(app: &AppWindow) -> (u32, u32) {
 /// column 1 (out of view), `press=Delete` (or `Escape`) is that key, `undo` and `redo` are
 /// Ctrl+Z and Ctrl+Y, `selectall`, `copy` and `paste` are Ctrl+A, C and V (`press=Tab` opens the
 /// drawer), `remove` is Delete with no node selected, `pointer=-6,655` moves the
-/// pointer there (logical px; x < 0 from the right edge; `click=` clicks there, `rightclick=` with the right button; `drag=x0,y0,x1,y1`
-/// drags from one to the other), `paper=0` turns the workspace's
-/// paper off, `about` shows the About box, `background=1` gives the viewer a mid grey
-/// background (2 black), and
+/// pointer there (logical px; x < 0 from the right edge; `click=` clicks there, `rightclick=`
+/// with the right button; `drag=x0,y0,x1,y1` drags from one to the other; `hold=` too, but
+/// keeps the button down: `pointer=` drags on, `release=x,y` lets go), `down=Alt` and `up=Alt`
+/// press and let go of a key (`down=f`), `paper=0` turns the workspace's
+/// paper off, `about` shows the About box, `background=3` gives the viewer a white background
+/// (`Backgrounds` in common.slint has the others), and
 /// `after=300` does the rest 300 ms later.
 fn node_script(script: &str) {
     let mut parts = script.split('|');
@@ -5406,6 +5737,20 @@ fn node_script(script: &str) {
                 ("200", Some(app)) => app.invoke_zoom_to(2),
                 _ => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {part}?"),
             }
+        } else if let Some(at) = part.strip_prefix("strip=") {
+            let v: Vec<i32> = at.split(',').filter_map(|v| v.parse().ok()).collect();
+            let mut id = None;
+            with_ui(|_, s| {
+                id = v
+                    .first()
+                    .and_then(|i| s.browse.list.get(*i as usize).copied())
+            });
+            match (id, app_handle()) {
+                (Some(id), Some(app)) => {
+                    app.invoke_select_photo(id.0 as i32, v.get(1).copied().unwrap_or(0));
+                }
+                _ => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {part}?"),
+            }
         } else if let Some(i) = part.strip_prefix("tab=") {
             // Column `i`'s tab clicked, once any glide is over.
             match i.parse::<usize>() {
@@ -5419,27 +5764,42 @@ fn node_script(script: &str) {
                 }),
                 _ => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {part}?"),
             }
-        } else if let Some(key) = part.strip_prefix("press=") {
+        } else if let Some((step, key)) = part
+            .split_once('=')
+            .filter(|(step, _)| ["press", "down", "up"].contains(step))
+        {
+            use slint::platform::{Key, WindowEvent};
             let text: slint::SharedString = match key {
-                "Delete" => slint::platform::Key::Delete.into(),
-                "Escape" => slint::platform::Key::Escape.into(),
-                "Tab" => slint::platform::Key::Tab.into(),
+                "Delete" => Key::Delete.into(),
+                "Escape" => Key::Escape.into(),
+                "Left" => Key::LeftArrow.into(),
+                "Right" => Key::RightArrow.into(),
+                "Tab" => Key::Tab.into(),
+                "Alt" => Key::Alt.into(),
+                "Shift" => Key::Shift.into(),
                 _ => key.into(),
             };
             if let Some(app) = app_handle() {
-                for event in [
-                    slint::platform::WindowEvent::KeyPressed { text: text.clone() },
-                    slint::platform::WindowEvent::KeyReleased { text },
-                ] {
-                    app.window().dispatch_event(event);
+                if step != "up" {
+                    app.window()
+                        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                }
+                if step != "down" {
+                    app.window()
+                        .dispatch_event(WindowEvent::KeyReleased { text });
                 }
             }
-        } else if let Some(at) = part.strip_prefix("drag=") {
-            // A left drag from (x0, y0) to (x1, y1), logical px, in a few steps.
+        } else if let Some((step, at)) = part
+            .split_once('=')
+            .filter(|(step, _)| ["drag", "hold"].contains(step))
+        {
+            // A left drag from (x0, y0) to (x1, y1), logical px, in a few steps; `hold`: the
+            // button still down at its end.
             let v: Vec<f32> = at.split(',').filter_map(|v| v.parse().ok()).collect();
             match (v.as_slice(), app_handle()) {
-                ([x0, y0, x1, y1], Some(app)) => {
+                (&[x0, y0, x1, y1], Some(app)) => {
                     use slint::platform::{PointerEventButton, WindowEvent};
+                    let (x0, x1) = (from_right(&app, x0), from_right(&app, x1));
                     let at = |t: f32| {
                         slint::LogicalPosition::new(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)
                     };
@@ -5455,39 +5815,37 @@ fn node_script(script: &str) {
                             position: at(i as f32 / 8.0),
                         });
                     }
-                    w.dispatch_event(WindowEvent::PointerReleased {
-                        position: at(1.0),
-                        button,
-                    });
+                    if step == "drag" {
+                        w.dispatch_event(WindowEvent::PointerReleased {
+                            position: at(1.0),
+                            button,
+                        });
+                    }
                 }
                 _ => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {part}?"),
             }
         } else if let Some((step, at)) = part
             .split_once('=')
-            .filter(|(step, _)| ["pointer", "click", "rightclick"].contains(step))
+            .filter(|(step, _)| ["pointer", "click", "rightclick", "release"].contains(step))
         {
             // The pointer moved to (x, y), logical px (x < 0: from the right edge); `click`: and
-            // a left click there (`rightclick`: a right one).
+            // a left click there (`rightclick`: a right one); `release`: a held button let go.
             let xy: Vec<f32> = at.split(',').filter_map(|v| v.parse().ok()).collect();
             match (xy.as_slice(), app_handle()) {
                 ([x, y], Some(app)) => {
                     use slint::platform::{PointerEventButton, WindowEvent};
-                    let width = app
-                        .window()
-                        .size()
-                        .to_logical(app.window().scale_factor())
-                        .width;
-                    let x = if *x < 0.0 { width + x } else { *x };
-                    let position = slint::LogicalPosition::new(x, *y);
+                    let position = slint::LogicalPosition::new(from_right(&app, *x), *y);
                     app.window()
                         .dispatch_event(WindowEvent::PointerMoved { position });
                     if step != "pointer" {
                         let button = match step {
-                            "click" => PointerEventButton::Left,
-                            _ => PointerEventButton::Right,
+                            "rightclick" => PointerEventButton::Right,
+                            _ => PointerEventButton::Left,
                         };
-                        app.window()
-                            .dispatch_event(WindowEvent::PointerPressed { position, button });
+                        if step != "release" {
+                            app.window()
+                                .dispatch_event(WindowEvent::PointerPressed { position, button });
+                        }
                         app.window()
                             .dispatch_event(WindowEvent::PointerReleased { position, button });
                     }
@@ -5503,7 +5861,7 @@ fn node_script(script: &str) {
         } else if let Some(choice) = part.strip_prefix("background=") {
             // The viewer's background: 0 the workspace's, 1 mid grey, 2 black.
             match (choice.parse::<i32>(), app_handle()) {
-                (Ok(c @ 0..=2), Some(app)) => app.set_viewer_background(c),
+                (Ok(c @ 0..=5), Some(app)) => app.set_viewer_background(c),
                 _ => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {part}?"),
             }
         } else if part == "about" {
@@ -5564,6 +5922,16 @@ fn node_script(script: &str) {
         } else {
             node_steps(part);
         }
+    }
+}
+
+/// `x`, logical px; negative: from the window's right edge.
+fn from_right(app: &AppWindow, x: f32) -> f32 {
+    if x < 0.0 {
+        let window = app.window();
+        window.size().to_logical(window.scale_factor()).width + x
+    } else {
+        x
     }
 }
 
@@ -5717,9 +6085,11 @@ fn node_steps(script: &str) {
                 Err(_) => eprintln!("[graft] GRAFT_SNAPSHOT_NODE: {step}?"),
             },
             None if step == "view" => app.invoke_view(target.0 as i32),
-            // A Switch between the branch (from `branch=`, else the node's) and the main column.
-            None if step == "switch" => {
-                app.invoke_merge_branch(branch_top.unwrap_or(id).0 as i32, false, true);
+            // A Switch (or a Blend) between the branch (from `branch=`, else the node's) and the
+            // main column.
+            None if step == "switch" || step == "merge" => {
+                let top = branch_top.unwrap_or(id).0 as i32;
+                app.invoke_merge_branch(top, false, step == "switch");
                 target = opened().unwrap_or(target);
             }
             // An empty branch from it.

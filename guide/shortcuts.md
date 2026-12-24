@@ -20,7 +20,10 @@ On a Mac, use <kbd>⌘</kbd> where this says <kbd>Ctrl</kbd>.
 | Click | 100%, or back to fitted |
 | Wheel | zooms |
 | Drag, or middle-drag | moves the photo |
-| <kbd>F</kbd> | fits the photo, or the nodes if the pointer is over them |
+| <kbd>F</kbd> | full screen; hold to see it only while held |
+| <kbd>Shift</kbd>+<kbd>F</kbd> | fits the photo, or the nodes if the pointer is over them |
+| <kbd>C</kbd> | two picked photos side by side |
+| <kbd>←</kbd>, <kbd>→</kbd> | one or the other of two picked photos |
 | <kbd>\\</kbd> | before / after; hold to see it only while held |
 | <kbd>Y</kbd> | before and after, side by side |
 | <kbd>Z</kbd> | loupe; hold to see it only while held |
@@ -51,6 +54,8 @@ On a Mac, use <kbd>⌘</kbd> where this says <kbd>Ctrl</kbd>.
 | Click a setting's name | resets it |
 | Wheel over a setting, after a short rest, or <kbd>Alt</kbd>+wheel | changes it |
 | … with <kbd>Shift</kbd> or <kbd>Ctrl</kbd> | in finer or coarser steps |
+| Drag a slider with <kbd>Alt</kbd> held | shows only the lost highlights or shadows (on the sliders for light) |
+| Drag a Blend's or Switch's second input | connects it to another node |
 | Middle-click a setting | opens the ladder of step sizes |
 | Double-click a node's name | renames it |
 | Right-click a node | its menu |

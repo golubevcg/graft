@@ -1,8 +1,7 @@
-//! Background loading: decoding the selected photo for editing, thumbnails for the strip and
+//! Background loading: decoding the open photo (and the one compared with it) for editing, thumbnails for the strip and
 //! the drawer (and making every photo's ahead of time), and the drawer's quick-look previews.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -42,8 +41,17 @@ pub struct Loader {
     thumbs: Sender<(PhotoKey, PathBuf)>,
     previews: Sender<(PhotoKey, PathBuf)>,
     warm: Sender<Vec<PathBuf>>,
-    /// The photo the UI wants now; decodes of others are dropped.
-    wanted: Arc<AtomicU64>,
+    /// The photos the UI wants now; decodes of others are dropped.
+    wanted: Wanted,
+}
+
+#[derive(Clone, Default)]
+struct Wanted(Arc<Mutex<Vec<PhotoKey>>>);
+
+impl Wanted {
+    fn has(&self, photo: PhotoKey) -> bool {
+        self.0.lock().unwrap().contains(&photo)
+    }
 }
 
 const THUMB_WORKERS: usize = 3;
@@ -58,7 +66,7 @@ impl Loader {
         notify: impl Fn(LoadEvent) + Send + Sync + 'static,
     ) -> Self {
         let notify: Notify = Arc::new(notify);
-        let wanted = Arc::new(AtomicU64::new(0));
+        let wanted = Wanted::default();
 
         let (decode, decode_rx) = channel();
         {
@@ -144,9 +152,13 @@ impl Loader {
         let _ = self.warm.send(paths);
     }
 
-    /// Decodes `path` and makes it the render thread's current photo.
+    /// The photos wanted now: a decode of any other, waiting or under way, is dropped.
+    pub fn want(&self, photos: Vec<PhotoKey>) {
+        *self.wanted.0.lock().unwrap() = photos;
+    }
+
+    /// Decodes `path`, a photo wanted, and hands it to the render thread.
     pub fn load(&self, photo: PhotoKey, path: PathBuf) {
-        self.wanted.store(photo, Ordering::SeqCst);
         let _ = self.decode.send((photo, path));
     }
 
@@ -159,22 +171,17 @@ fn decode_loop(
     rx: Receiver<(PhotoKey, PathBuf)>,
     render: RenderThread,
     megapixels: Option<f64>,
-    wanted: Arc<AtomicU64>,
+    wanted: Wanted,
     notify: Notify,
 ) {
-    while let Ok(mut job) = rx.recv() {
-        // Only the newest request matters.
-        while let Ok(newer) = rx.try_recv() {
-            job = newer;
-        }
-        let (photo, path) = job;
-        if wanted.load(Ordering::SeqCst) != photo {
-            continue;
+    while let Ok((photo, path)) = rx.recv() {
+        if !wanted.has(photo) {
+            continue; // The user moved on.
         }
         let t = Instant::now();
         match SourceImage::load_fast(&path) {
             Ok(source) => {
-                if wanted.load(Ordering::SeqCst) != photo {
+                if !wanted.has(photo) {
                     continue; // The user moved on while this decoded.
                 }
                 let working = match megapixels {
@@ -199,13 +206,13 @@ fn decode_loop(
                 });
                 // On its own thread, so choosing another photo meanwhile isn't held up.
                 if let Some(mut better) = better
-                    && wanted.load(Ordering::SeqCst) == photo
+                    && wanted.has(photo)
                 {
                     let (render, wanted) = (render.clone(), wanted.clone());
                     std::thread::spawn(move || {
                         let t = Instant::now();
                         better.refine();
-                        if wanted.load(Ordering::SeqCst) == photo && !better.refinable() {
+                        if wanted.has(photo) && !better.refinable() {
                             println!(
                                 "[graft] refined photo {photo} in {:.0} ms",
                                 t.elapsed().as_secs_f64() * 1e3

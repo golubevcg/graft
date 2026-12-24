@@ -33,7 +33,7 @@ pub use gpu::{Gpu, GpuError, GpuOptions, SUBMIT_GATE};
 pub use kernel::{DISPLAY_FORMAT, WORKING_FORMAT};
 pub use loupe::{Loupe, LoupePlacement, LoupeZoom};
 pub use renderer::{
-    GpuTimings, HISTOGRAM_BINS, Quality, RenderInfo, Renderer, ViewCounts, ViewTransform,
+    Clipped, GpuTimings, HISTOGRAM_BINS, Quality, RenderInfo, Renderer, ViewCounts, ViewTransform,
 };
 pub use source::{
     Pixels, RAW_EXTENSIONS, RawSource, SourceError, SourceImage, is_raw, size_for_megapixels,

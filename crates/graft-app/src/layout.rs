@@ -16,11 +16,11 @@ use graft_core::{Graph, Node, NodeId, NodeKind};
 use crate::paths::{self, Seg};
 
 /// Card widths: an image node (as wide as the node area makes it, see [`node_w`]; this until it
-/// does: a 380 px area at rest), a mask node (fixed, so the spine's names stay in view beside
+/// does: a 392 px area at rest), a mask node (fixed, so the spine's names stay in view beside
 /// an open chain).
 pub const NODE_W: f32 = 394.0;
 pub const MASK_W: f32 = 160.0;
-/// The narrowest an image card gets (a 300 px node area at rest).
+/// The narrowest an image card gets (a 312 px node area at rest).
 pub const MIN_NODE_W: f32 = 305.0;
 /// Between columns, and between a column and the open chain.
 pub const GAP: f32 = 28.0;
@@ -136,8 +136,9 @@ pub struct WirePlace {
     pub path: String,
     pub bounds: [f32; 4],
     pub mask: bool,
-    /// It is drawn: a fork's, a merge's, a mask's. A straight run down a column is not (the
-    /// order of the rows says it); it is only where its ⊕ and a dropped node go.
+    /// It is drawn: a fork's, both into a Blend or Switch, a mask's. Any other straight run down
+    /// a column is not (the order of the rows says it); it is only where its ⊕ and a dropped
+    /// node go.
     pub drawn: bool,
     /// Where its ⊕ shows on hover.
     pub mid: [f32; 2],
@@ -148,8 +149,11 @@ pub struct WirePlace {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SocketKind {
-    /// An input the wire into it shows.
-    Input,
+    /// A Blend's or Switch's first input, its own column's (what it reads): a click for the ⊕
+    /// menu of the wire into it.
+    First { join: NodeId, from: Option<NodeId> },
+    /// A Blend's or Switch's second input: click for its ⊕ menu, drag to connect it.
+    Second { join: NodeId },
     /// A Merge's side input (click: choose its mask).
     MergeSide { merge: NodeId, has: bool },
 }
@@ -258,6 +262,23 @@ pub struct Layout {
 impl Layout {
     pub fn card(&self, id: NodeId) -> Option<&CardPlace> {
         self.cards.iter().find(|c| c.id == id)
+    }
+
+    /// The image card at `at` (base units), or the nearest one within `reach` of it: what a wire
+    /// dropped there means.
+    pub fn image_card_near(&self, at: [f32; 2], reach: f32) -> Option<&CardPlace> {
+        let away = |c: &CardPlace| {
+            let dx = (c.x - at[0]).max(at[0] - c.x - c.w).max(0.0);
+            let dy = (c.y - at[1]).max(at[1] - c.y - c.h).max(0.0);
+            dx.hypot(dy)
+        };
+        self.cards
+            .iter()
+            .filter(|c| !c.mask)
+            .map(|c| (c, away(c)))
+            .filter(|(_, d)| *d <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(c, _)| c)
     }
 
     /// The row (top, height) column `i`'s tab is level with, seen from node `from` (one in the
@@ -454,22 +475,27 @@ pub fn layout(
             paths::wire(start, input_at, (start[1] + y) / 2.0, WIRE_R)
         };
         let mut wire = image_wire(&segs, input_at, Target::Above(id), from);
-        wire.drawn = fork;
+        // Into a Blend or Switch too: with only the branch's, it would look like the one input.
+        wire.drawn = fork || node.kind.joins();
         out.wires.push(wire);
 
-        // A Blend's second input, beside the image input (a socket while nothing comes in), and
-        // the wire from the branch's end (or, for an empty branch, out of the node it starts
-        // at and back).
+        // A Blend's two inputs side by side, their sockets always shown (the second can be
+        // dragged to another node), and the wire from the branch's end (or, for an empty
+        // branch, out of the node it starts at and back).
         if node.kind.joins() {
+            out.sockets.push(SocketPlace {
+                x: input_at[0],
+                y,
+                mask: false,
+                kind: SocketKind::First { join: id, from },
+            });
             let at = [cx + second_at, y];
-            if node.second.is_none() {
-                out.sockets.push(SocketPlace {
-                    x: at[0],
-                    y,
-                    mask: false,
-                    kind: SocketKind::Input,
-                });
-            }
+            out.sockets.push(SocketPlace {
+                x: at[0],
+                y,
+                mask: false,
+                kind: SocketKind::Second { join: id },
+            });
             if let Some(s) = node.second
                 && let (Some(&sc), Some(&sb)) = (col_of.get(&s), bottom.get(&s))
             {
@@ -1439,6 +1465,24 @@ mod tests {
             .unwrap();
         assert_eq!(second.from, Some(end));
         assert!(second.drawn, "a merge's wire shows");
+        let first = l
+            .wires
+            .iter()
+            .find(|w| w.target == Target::Above(blend))
+            .unwrap();
+        assert!(first.drawn && !first.path.contains('Q'), "and its column's");
+        // A socket at the end of each.
+        let sockets: Vec<_> = l.sockets.iter().map(|s| (s.x, s.y, s.kind)).collect();
+        let from = first.from;
+        assert_eq!(
+            sockets,
+            [
+                (image_at(), bl.y, SocketKind::First { join: blend, from }),
+                (second_at(), bl.y, SocketKind::Second { join: blend }),
+            ]
+        );
+        let others = l.wires.iter().filter(|w| w.drawn).count();
+        assert_eq!(others, 3, "besides the fork's: {:?}", l.wires);
         assert_eq!(l.plugs.len(), 1, "only after the Blend");
         assert_eq!(l.plugs[0].after, Some(blend));
         // An empty branch merged: a lane right of the column, its wire out and back.

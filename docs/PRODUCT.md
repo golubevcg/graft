@@ -19,8 +19,8 @@ white, from any camera or lens.
 - **Graph:** an ordered chain of nodes, optionally forking into two (or more) branches.
 - **Preset:** a saved graph (node list plus settings) in a file. Choosing one replaces the
   photo's graph, or adds it as one **Preset node**. After any change the preset shows as
-  *modified*. The **Preset card** at the top of the graph is where the graph starts: the first
-  node follows it.
+  *modified*. The **Preset card** at the top of the graph, outlined in teal, is where the graph
+  starts: the first node follows it.
 - **Viewer:** shows the image as it is at one chosen node (the "eye": each node's viewer
   button, a radio). One at a time.
 
@@ -38,10 +38,12 @@ white, from any camera or lens.
     the open photo's own edits, or photos taken out of the library or out of a group (Delete,
     "Remove from group"), which come back where they were (rating, flag, groups, edits) and
     open again; Redo takes them out again (only while nothing has changed since).
-  - **View:** Loupe, Before / After, split, Histogram (H), Fit Photo, Frame Nodes; the viewer's background (Default, Mid
-    grey, Black; also a right-click on the viewer; it fills the viewer only); Paper texture (a
-    very faint, still grain in the workspace's grey, round the photo and behind the graph; on
-    by default, remembered; off with a Mid grey or Black background); interface size.
+  - **View:** Loupe, Histogram (H), Before / After, split, Compare side by side (C), Full Screen
+    (F), Fit Photo and Frame Nodes (both Shift+F); the viewer's background (Default, White,
+    Light grey, Mid grey, Dark grey, Black; also a right-click on the viewer; it fills the
+    viewer only, and is remembered); Paper texture (a very faint, still grain in the
+    workspace's grey, round the photo and behind the graph; on by default, remembered; off
+    with any background but the default); interface size.
   - **Export:** Export… (Ctrl+E) the photo on screen; Export selected… (Ctrl+Shift+E) the
     photos picked in the strip; Export all in folder… every photo the strip shows (the current
     folder or group, as filtered); Export again (Ctrl+Alt+E) the picked photos (or this one)
@@ -56,13 +58,14 @@ white, from any camera or lens.
   open photo has a teal ring; hovering a thumbnail shows its stars and, if it is edited, a
   teal dot. Clicking a thumbnail switches photo (and its graph); **Ctrl**-click picks (or
   drops) more photos, **Shift**-click the run from the current one: a paste, a sync or a
-  preset then goes to all of them. A "›" tab on the strip's right edge opens the drawer too.
+  preset then goes to all of them. With exactly two picked they can be compared (see
+  Comparing two photos). A "›" tab on the strip's right edge opens the drawer too.
 - **Viewer:** the photo fills everything between the filmstrip and the node column.
 - **Node area:** an **infinite canvas** (like Nuke) behind everything. The node graph starts in
   the right-hand column, as wide as the user makes it: the **divider** between the photo and
   the nodes is invisible, but the pointer turns into a resize cursor over it, and dragging it
-  moves it (remembered; a double-click puts it back to the default), between 300 and 560 px;
-  the photo refits. By default it is 380 px. The cards in the main column fill it (less a
+  moves it (remembered; a double-click puts it back to the default), between 312 and 572 px;
+  the photo refits. By default it is 392 px. The cards in the main column fill it (less a
   small margin), so a wider area gives the sliders longer tracks. Only that drag changes it:
   neither branches nor masks widen it (they are panned to), so the photo never moves because
   of the graph. The
@@ -70,13 +73,15 @@ white, from any camera or lens.
   focus, a branch to the side), its nodes pass under the photo, hidden only where the image
   is and seen over the empty background around it. A zoomed-in photo is cut at the divider
   (the nodes beside it stay whole); there is never a line there.
-- **Bottom strip** of the node area: the histogram over the status line (the photo's name ·
-  what the viewer shows · the zoom on screen). Nodes are never drawn under it. While the graph
-  is taller than the area, soft fades at its top and bottom edges show there is more, and a
+- **Histogram:** the node area's top band, always as wide as the nodes under it (see Histogram). The
+  nodes start under it.
+- **Bottom strip** of the node area: the status line (the photo's name · what the viewer
+  shows · the zoom on screen). Nodes are never drawn under either. While the graph is taller than the area, soft fades at its top and bottom edges show there is more, and a
   thin scroll thumb shows where you are.
 - **Photo toolbar:** bottom centre of the photo area, 16 px from the bottom: grid guides (O),
   the clipping warning (J), the histogram on/off (H), the loupe (Z), before/after (`\`), a
-  divider, then the zoom ("Fit · 41%"; a click offers Fit, 100% and 200%; F still fits). A
+  divider, then the zoom ("Fit · 41%"; a click offers Fit, 100% and 200%). With two photos
+  picked in the strip it starts with **A**, **B** and side by side (see Comparing two photos). A
   fitted photo leaves room for it, so it sits in the margin; over a zoomed photo it fades to
   40% unless the pointer is near. Each item's tooltip gives its name, shortcut and one
   sentence. The split compare is not on it (Y and the View menu).
@@ -136,9 +141,36 @@ dims.
   nodes) to 1600%; arriving back at the fitted size snaps to fit.
 - **Middle-drag** moves the photo at any zoom, anywhere, as long as a strip of it stays on
   screen. A click returns to fit.
-- **F** with the pointer over the photo (or Fit in the toolbar's zoom menu) returns it to
-  fitted; the zoom menu's 100% and 200% zoom about the middle. Over the nodes, F frames the
-  nodes instead.
+- **Shift+F** with the pointer over the photo (or Fit in the toolbar's zoom menu) returns it to
+  fitted; the zoom menu's 100% and 200% zoom about the middle. Over the nodes, Shift+F frames
+  the nodes instead.
+
+## Full screen
+**F** (View › Full Screen) shows the photo alone on the whole screen, as Lightroom does: held, it
+lasts until F is let go; a quick tap (under 300 ms) keeps it on, and F or Esc leaves it. The
+background is black, unless another was chosen for the viewer. Click, wheel and drag zoom and
+move the photo as ever; the arrows go to the previous and the next photo; stars, flags, `\`, Y
+and the loupe work. Delete does nothing there. Tab leaves it for the drawer.
+
+## Comparing two photos
+Pick exactly two photos in the strip (Ctrl-click any other, or Shift-click the next one: Shift
+picks the whole run between). They get the letters
+**A** and **B** (in the strip's order) on their thumbnails, and the photo toolbar starts with
+**A | B | side by side**. A third photo picked, or a plain click on another one, ends it.
+- **A and B** (the letters, or **←** and **→**) swap one for the other in the same place, at
+  once: both stay loaded. The zoom and the part of the photo in view stay the same, and the
+  same node stays open if the other photo has it too.
+- **Side by side** (**C**, the toolbar's last compare button, View › Compare side by side)
+  shows A left and B right. The wheel and a drag on either half, and a click on the open one,
+  zoom and move both together: each shows the same part of its photo, also when their sizes differ; at 100% and 200% both are at that
+  zoom. C or Esc goes back to one.
+- **One of the two is always the open one** (its letter lit): the nodes, the histogram, the
+  loupe and the guides are its. A click on the other half opens that photo. A pill in each
+  bottom corner names the photo, with its stars and flag.
+- **Stars, flags, pastes and presets go only to the open photo** while two are compared (from
+  the first look at the other one on), so they can be told apart. Sync to picked photos still
+  gives the other one this edit.
+- With fewer than two picked, C says how to pick a second.
 
 ## Node canvas
 - **The wheel scrolls the graph**, like Lightroom's right panel: up and down only, anywhere
@@ -146,7 +178,7 @@ dims.
   and drag) scrolls it up and down too, cards included. Nothing pans it sideways by hand (no
   sideways scrolling, no Shift and the wheel): it moves sideways only by itself, to open or
   close a mask's chain (mask focus) and to bring a node on a branch off to the side into view.
-  **F** brings the nodes back into the right-hand column (smaller, down to half size, if the
+  **Shift+F** brings the nodes back into the right-hand column (smaller, down to half size, if the
   graph is wider than it).
 - **Columns out of view** (a branch past the window's right edge, or the main column hidden
   behind the photo once the view has gone to a branch) get a small **tab** at the edge: an arrow
@@ -155,9 +187,9 @@ dims.
   branch; with nothing selected on a branch of it, level with the column's first node. Seen
   from a column a tab went to (until the selection changes), the tab back sits level with that
   column's first node: where the tab there was, so the two tabs answer each other in one place.
-- **The top stays put:** the Preset card is pinned to the top of the node area. Panning never
-  moves the canvas below it; it pans up only as far as a graph taller than the window needs to
-  show its end (just above the histogram).
+- **The top stays put:** the Preset card is pinned to the top of the node area, under the
+  histogram. Panning never moves the canvas below it; it pans up only as far as a graph taller
+  than the window needs to show its end (just above the status line).
 - **New things come into view:** a node added below the window, or a branch added to the right
   of the column, scrolls the canvas just enough to show it (sideways, the main column slides
   under the photo); the zoom and the column's width stay as they are.
@@ -250,16 +282,18 @@ Clicking a node selects it and **expands its settings inside the node**. Nodes b
 There is no separate properties panel.
 
 Connections: **a straight chain has no wires**: the rows' order is the chain, 6 px apart.
-Wires show only where the graph isn't a straight line: a fork into a branch, a branch merging
-into a Blend, and the open mask's wires (mask focus). They are thin 1 px lines in the gaps
+Wires show only where the graph isn't a straight line: a fork into a branch, both
+inputs of a Blend or Switch (its column's and the branch's), and the open mask's wires (mask focus). They are thin 1 px lines in the gaps
 (wider there), never over a node; grey, mask wires dashed, muted orange.
-Sockets show only where there is something to do: a connected input shows nothing. An output shows its strip only while nothing is connected (a column's end), and
+Sockets show only where there is something to do: a connected input shows nothing, except the two of a Blend or a Switch, which always show, side by
+side. An output shows its strip only while nothing is connected (a column's end), and
 on hover it turns into the ⊕. A node's inputs sit on its top edge: the image input left of
 the centre (the main wire runs straight through it on every node) and, halfway from there to
 the right edge, its masks: orange badges, or, with none, an orange strip (the mask socket)
 that shows while the node is hovered or selected. Where a wire has to step sideways it runs down, across and down again, its
 corners rounded by about 14 px (less where the step is short), like Houdini's; straight when
-the ends line up. A fork leaves its node 20 below it and turns into the branch's column with
+the ends line up. The second input of a Blend or a Switch can be dragged to
+another node (see Connecting a second input). A fork leaves its node 20 below it and turns into the branch's column with
 slightly rounded corners (not bezier).
 
 ## Adding nodes
@@ -284,6 +318,20 @@ slightly rounded corners (not bezier).
 - **Reordering:** **Move up** and **Move down** (also **Alt+Up** / **Alt+Down** on the selected
   node) swap the node with its neighbour in its column, keeping its settings and masks; or drag
   it onto another wire (see Node canvas). One undo step each.
+
+## Connecting a second input
+A Blend's or a Switch's second input can read any image node that doesn't come after it.
+- **Drag it:** hold the button on the second input (on the node's top edge, right), or on the ⊕
+  of the wire that comes into it, and pull. The graph glides out to show every branch, over the
+  photo's place too (the photo fades away meanwhile); a wire follows the pointer. The nodes it
+  can go to stand out; the others are dimmed. Near one, the wire snaps to it, the node gets a
+  teal outline, and a pill at the bottom says what letting go does ("Film → Switch").
+- **Let go** on a node to connect it (one undo step), anywhere else to change nothing; Esc gives
+  up. The view then glides back to where it was.
+- **A click** (no drag) opens the list to add a node there, as before. So does a click on the first
+  input, which can't be dragged: it is the column's own.
+- What the input read before keeps its nodes: a column left without a reader is a branch that
+  ends open.
 
 ## Branches
 - **Hovering a node** shows a small fork button beside its bottom socket: click for a branch
@@ -311,7 +359,8 @@ slightly rounded corners (not bezier).
   starts from the branch it switches to.
 - **Switch with ‹name› branch** (the ⊕ at any column's end) compares two branches, or the
   main column with a branch: the Switch goes below the column whose ⊕ was clicked, its second
-  input the other branch's end. Again nothing is wired by hand.
+  input the other branch's end. Again nothing is wired by hand; to have it read another node
+  later, drag its second input there (see Connecting a second input).
 - The eye works anywhere; **Export** renders where the viewed node's image ends up: down its
   column, through the Blend that merges it, to the end.
 
@@ -422,10 +471,17 @@ Viewer toggles, never part of the render or the export:
   the Crop & Level node is open, the thirds show even when the guides are off.
 - **Clipping warning** (the clipping button, or **J**, like Lightroom): paints clipped
   highlights red (a channel a screen shows as pure white) and crushed shadows blue (every
-  channel pure black) on the photo. The histogram has a triangle in each top corner, lit (blue
-  for shadows, red for highlights) when the viewed image clips there; clicking one toggles
-  that half of the warning (outlined while on); the button and J toggle both. A border of
-  pure white counts as clipped.
+  channel pure black) on the photo. The histogram has a triangle button in each top corner,
+  shadows left and highlights right, lit (blue, red) when the viewed image clips there.
+  Resting the pointer on one paints that half of the warning; a click keeps it on (outlined)
+  or turns it off. The toolbar's button and J toggle both. A Border's frame never counts.
+- **Only what is clipped** (**Alt** while dragging a slider, as in Lightroom): the photo turns
+  black but for its clipped highlights, or white but for its crushed shadows, each pixel in
+  the colour of the channels that clip. Highlights: Exposure's Exposure and Whites, Contrast's
+  Highlights, Grade's Whitepoint, Gain and Multiply. Shadows: Exposure's Blacks, Contrast's
+  Shadows, Grade's Blackpoint, Lift and Offset. Alt may be pressed or let go at any time in
+  the drag. It measures the image at the viewed node, so a Film node further down may still
+  hold back what an earlier one pushes over.
 
 ## Interface size
 The interface follows the system's scale, but on large high-resolution screens it is never
@@ -433,10 +489,15 @@ smaller than on a 1440p screen (a 4K screen at 100% shows it at 150%). Ctrl+= an
 it larger or smaller in 10% steps, Ctrl+0 returns to 100%; the size is remembered.
 
 ## Histogram
-In the node area's bottom strip, above the status line, with no frame: a faint filled
-luminance curve that reads as part of the background (square-root scaled, lightly smoothed). It
-shows the image at the **viewed node** (the original, while the before/after eye is on) and
-updates live while editing. Its two clipping triangles: see Viewer tools.
+The node area's top band, as wide as the nodes and in line with them (it grows with the area), with no frame but a
+hairline under it: red's, green's and blue's curves over each other, as in Lightroom, muted so
+they read as part of the background (square-root scaled, lightly smoothed). What all three share
+is grey; where two stand above the third it is their mix (yellow, cyan, magenta), where one does,
+its own colour. So a colour cast or a channel about to clip shows; a black-and-white photo is
+all grey. The channels are those the clipping warning tests. It shows the image at the **viewed node** (the original,
+while the before/after eye is on) and updates live while editing. A Border's frame is left out:
+it counts the photo. **H** or the toolbar hides it, and the nodes move up into its place. Its two
+clipping triangles: see Viewer tools.
 
 ## Node catalog (first version)
 | Node | Settings |

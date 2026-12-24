@@ -124,6 +124,60 @@ export component MenuItem inherits Rectangle {
     }
 }
 
+// The viewer's backgrounds (what is remembered, and so never renumbered): 0 the workspace's
+// grey, 1 mid grey, 2 black, 3 white, 4 light grey, 5 dark grey.
+export global Backgrounds {
+    // Dark text goes on these.
+    public pure function light(choice: int) -> bool {
+        choice == 1 || choice == 3 || choice == 4
+    }
+    public pure function colour(choice: int) -> color {
+        choice == 1 ? #777777 : choice == 2 ? #000000 : choice == 3 ? #FFFFFF : choice == 4 ? #C2C2C2 : choice == 5 ? #3A3A3A : Theme.bg
+    }
+}
+
+// The backgrounds as menu items, light to dark, each with its colour: in the View menu and the
+// viewer's own (a right-click).
+export component BackgroundItems inherits VerticalLayout {
+    in property <int> current;
+    callback chosen(int);
+    Rectangle {
+        height: 22px;
+        Text {
+            x: 8px;
+            height: parent.height;
+            text: "Background";
+            font-size: 11px;
+            color: Theme.text-4;
+            vertical-alignment: center;
+        }
+    }
+    for item in [
+        { text: "Default", choice: 0 },
+        { text: "White", choice: 3 },
+        { text: "Light grey", choice: 4 },
+        { text: "Mid grey", choice: 1 },
+        { text: "Dark grey", choice: 5 },
+        { text: "Black", choice: 2 },
+    ]: MenuItem {
+        text: item.text;
+        ticks: true;
+        checked: root.current == item.choice;
+        clicked => {
+            root.chosen(item.choice);
+        }
+        Rectangle {
+            x: parent.width - self.width - 8px;
+            width: 22px;
+            height: 12px;
+            border-radius: 2px;
+            border-width: 1px;
+            border-color: Theme.node-border;
+            background: Backgrounds.colour(item.choice);
+        }
+    }
+}
+
 // A menu item opening a submenu beside it (▸ at its right), lit while its submenu is open.
 export component SubmenuItem inherits Rectangle {
     in property <string> text;

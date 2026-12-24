@@ -22,5 +22,17 @@ Click the **⊕** at the end of the branch:
 - **Switch with main column** adds a **Switch**, which shows one or the other. Keep both versions and
   flip between them whenever you like.
 
-If you don't bring it back, both versions stay in the photo, and [export](export.md) uses the one
-you're looking at.
+## Connecting it to another node
+
+A Blend or a Switch has a second input: the small bar on its top edge, to the right. Hold it and
+drag. The view zooms out so you can see every branch, and the nodes you can use stand out. Let go
+on the one you want.
+
+![Dragging the second input of a Switch: every branch is in view, and a wire goes to the Black & White node](images/connect.webp)
+
+A plain click on it opens the list of nodes to add there instead. <kbd>Esc</kbd> while dragging
+changes nothing.
+
+## If you leave it open
+
+Both versions stay in the photo, and [export](export.md) uses the one you're looking at.

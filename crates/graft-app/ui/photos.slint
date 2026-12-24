@@ -22,6 +22,15 @@ export struct PhotoData {
     flag: int,
     // It has an edit file.
     edited: bool,
+    // Of two picked, to compare: 1 A, 2 B; else 0.
+    letter: int,
+}
+
+// One of the two photos being compared.
+export struct Compared {
+    name: string,
+    rating: int,
+    flag: int,
 }
 
 // A row of the drawer's sidebar.
@@ -326,6 +335,21 @@ export component PhotoStrip inherits Rectangle {
                 ring: data.selected;
                 soft-ring: data.picked && !data.selected;
             }
+            // Of two picked: which is A and which B on the toolbar.
+            if data.letter > 0: Rectangle {
+                x: thumb.x + thumb.ix;
+                y: thumb.y + thumb.iy;
+                width: 14px;
+                height: 14px;
+                border-bottom-right-radius: 4px;
+                background: #1D2021D9;
+                Text {
+                    text: data.letter == 1 ? "A" : "B";
+                    font-size: 9.5px;
+                    font-weight: 600;
+                    color: data.selected ? Theme.teal-light : Theme.text-2;
+                }
+            }
             if touch.has-hover: Stars {
                 x: thumb.x + thumb.ix;
                 y: thumb.y + thumb.iy + thumb.ih + 4px;
@@ -409,8 +433,9 @@ export component DrawerTab inherits Rectangle {
 
 // ── The photo toolbar ───────────────────────────────────────────────────────────────────
 // Bottom centre of the photo area: guides, the clipping warning, the histogram, the loupe,
-// before/after, then the zoom ("Fit · 41%": a click offers Fit, 100%, 200%). Each item's
-// tooltip: its name and what it does.
+// before/after, then the zoom ("Fit · 41%": a click offers Fit, 100%, 200%). With two photos
+// picked, first of all what compares them: A, B, and both side by side. Each item's tooltip:
+// its name and what it does.
 component ToolbarItem inherits Rectangle {
     in property <string> icon;
     in property <bool> active;
@@ -438,7 +463,47 @@ component ToolbarItem inherits Rectangle {
     }
 }
 
+// A or B: which of the two photos is open.
+component ToolbarLetter inherits Rectangle {
+    in property <string> letter;
+    in property <bool> active;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+    width: 26px;
+    height: 28px;
+    border-radius: 5px;
+    background: root.active ? #FFFFFF14 : touch.has-hover ? #FFFFFF0F : transparent;
+    Text {
+        text: root.letter;
+        font-size: 12px;
+        font-weight: 600;
+        color: root.active ? Theme.teal-light : touch.has-hover ? Theme.text : Theme.text-2;
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component ToolbarDivider inherits Rectangle {
+    width: 9px;
+    Rectangle {
+        width: 1px;
+        height: 16px;
+        background: Theme.node-border;
+    }
+}
+
 export component PhotoToolbar inherits Rectangle {
+    // Two photos picked, their names, and which is open (0 A, 1 B).
+    in property <bool> pair;
+    in property <string> name-a;
+    in property <string> name-b;
+    in property <int> pair-open;
+    in property <bool> beside;
+    callback compare-show(int);
+    callback compare-beside();
     in property <bool> guides-on;
     in property <bool> clip-on;
     in property <bool> histogram-on;
@@ -504,6 +569,38 @@ export component PhotoToolbar inherits Rectangle {
         padding-right: 4px;
         spacing: 2px;
         alignment: center;
+        if root.pair: ToolbarLetter {
+            letter: "A";
+            active: root.pair-open == 0;
+            clicked => {
+                root.compare-show(0);
+            }
+            changed hovered => {
+                root.hovering(6, self.hovered, self.x + self.width / 2);
+            }
+        }
+        if root.pair: ToolbarLetter {
+            letter: "B";
+            active: root.pair-open == 1;
+            clicked => {
+                root.compare-show(1);
+            }
+            changed hovered => {
+                root.hovering(7, self.hovered, self.x + self.width / 2);
+            }
+        }
+        // Two frames side by side.
+        if root.pair: ToolbarItem {
+            icon: "M1.5 3.5h5.5v9h-5.5z M9 3.5h5.5v9h-5.5z";
+            active: root.beside;
+            clicked => {
+                root.compare-beside();
+            }
+            changed hovered => {
+                root.hovering(8, self.hovered, self.x + self.width / 2);
+            }
+        }
+        if root.pair: ToolbarDivider { }
         // A thirds grid in a frame.
         i0 := ToolbarItem {
             icon: "M2.5 2.5h11v11h-11z M6.17 2.5v11 M9.83 2.5v11 M2.5 6.17h11 M2.5 9.83h11";
@@ -557,14 +654,7 @@ export component PhotoToolbar inherits Rectangle {
                 root.hovering(4, self.hovered, self.x + self.width / 2);
             }
         }
-        Rectangle {
-            width: 9px;
-            Rectangle {
-                width: 1px;
-                height: 16px;
-                background: Theme.node-border;
-            }
-        }
+        ToolbarDivider { }
         zoom-item := Rectangle {
             width: zoom-label.preferred-width + 16px;
             border-radius: 5px;
@@ -597,26 +687,31 @@ export component PhotoToolbar inherits Rectangle {
             : root.tip == 2 ? "Histogram  (H)"
             : root.tip == 3 ? "Loupe  (Z)"
             : root.tip == 4 ? "Before / after  (\\)"
-            : "Zoom  (F fits)";
+            : root.tip == 6 ? root.name-a + "  (\u{2190})"
+            : root.tip == 7 ? root.name-b + "  (\u{2192})"
+            : root.tip == 8 ? "Side by side  (C)"
+            : "Zoom  (Shift+F fits)";
         text: root.tip == 0 ? "Lays thirds, a grid, the golden ratio or diagonals over the photo; click again for the next."
             : root.tip == 1 ? "Shows clipped highlights in red and crushed shadows in blue."
-            : root.tip == 2 ? "Shows or hides the histogram under the nodes."
+            : root.tip == 2 ? "Shows or hides the histogram above the nodes."
             : root.tip == 3 ? "A magnifier that follows the pointer over the photo."
             : root.tip == 4 ? "Shows the photo with every node turned off."
+            : root.tip == 6 || root.tip == 7 ? "Shows this one of the two photos picked, at the same zoom."
+            : root.tip == 8 ? "Shows both photos, zoomed and moved together."
             : "Fits the photo, or shows it at 100% or 200%.";
     }
 
     zoom-menu := PopupWindow {
-        x: zoom-item.x + zoom-item.width / 2 - 50px;
+        x: zoom-item.x + zoom-item.width / 2 - 60px;
         y: -3 * 24px - 8px - 6px;
-        width: 100px;
+        width: 120px;
         height: 3 * 24px + 8px;
         MenuPanel {
             VerticalLayout {
                 padding: 4px;
                 MenuItem {
                     text: "Fit";
-                    shortcut: "F";
+                    shortcut: "Shift+F";
                     clicked => {
                         root.zoom(0);
                     }

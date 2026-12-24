@@ -10,7 +10,7 @@ use graft_core::presets;
 use graft_core::{Command, Document, Graph, NodeId, NodeKind, Params, Value};
 use graft_render::maths::{self, LinearImage};
 use graft_render::{
-    Gpu, GpuOptions, Loupe, LoupeZoom, Quality, Renderer, SourceImage, ViewTransform,
+    Clipped, Gpu, GpuOptions, Loupe, LoupeZoom, Quality, Renderer, SourceImage, ViewTransform,
 };
 
 fn gpu() -> Option<Gpu> {
@@ -1076,8 +1076,127 @@ fn clipping_warning_paints_only_clipped_pixels() {
     // The histogram's counts: one white and one black pixel a row.
     let counts = r.take_view_histogram(true).unwrap();
     assert_eq!((counts.highlights, counts.shadows), (2, 2));
-    assert_eq!(counts.bins.len(), graft_render::HISTOGRAM_BINS);
-    assert_eq!(counts.bins.iter().sum::<u32>(), 8);
+    for bins in &counts.channels {
+        assert_eq!(bins.len(), graft_render::HISTOGRAM_BINS);
+        assert_eq!(bins.iter().sum::<u32>(), 8);
+    }
+}
+
+/// The viewed image's histogram counts red, green and blue apart: the same for a grey, each
+/// where its own value is for a colour.
+#[test]
+fn the_view_histogram_counts_each_channel() {
+    let Some(gpu) = gpu() else { return };
+    // Three greys and an orange.
+    let row: Vec<u8> = [[40u8; 3], [128; 3], [200; 3], [230, 120, 30]]
+        .iter()
+        .flat_map(|c| [c[0], c[1], c[2], 255])
+        .collect();
+    let source = SourceImage::from_rgba8("channels", 4, 2, row.repeat(2));
+    let mut r = renderer(&gpu, &source);
+    r.set_display_size(4, 2);
+    r.render(&Graph::default(), None, Quality::Full);
+    let [red, green, blue] = r.take_view_histogram(true).unwrap().channels;
+    let bin = |v: f64| ((v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 64.0) as usize).min(63);
+    let linear = |v: u8| {
+        let v = v as f64 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    // sRGB to the working space (Rec.2020), a row a channel.
+    let rows = [
+        [0.627404, 0.329283, 0.043313],
+        [0.069097, 0.91954, 0.011362],
+        [0.016391, 0.088013, 0.895595],
+    ];
+    let orange = [230, 120, 30].map(linear);
+    let mut places = Vec::new();
+    for (counted, row) in [&red, &green, &blue].into_iter().zip(rows) {
+        let mut expected = vec![0u32; graft_render::HISTOGRAM_BINS];
+        for grey in [40, 128, 200] {
+            expected[bin(linear(grey))] += 2;
+        }
+        let v: f64 = row.iter().zip(orange).map(|(m, v)| m * v).sum();
+        expected[bin(v)] += 2;
+        places.push(bin(v));
+        assert_eq!(counted, &expected);
+    }
+    assert!(places[0] > places[1] && places[1] > places[2], "{places:?}");
+}
+
+/// A white Border round the photo is no clipped highlight: not in the histogram, not in the
+/// warning, not with Alt held.
+#[test]
+fn the_frame_is_never_clipped() {
+    let Some(gpu) = gpu() else { return };
+    // Mid grey, a white pixel in it.
+    let mut pixels = vec![128u8; 64 * 64 * 4];
+    pixels[(32 * 64 + 32) * 4..][..3].fill(255);
+    let source = SourceImage::from_rgba8("framed", 64, 64, pixels);
+    let mut r = renderer(&gpu, &source);
+    let graph = chain(&[(NodeKind::Border, &[])]);
+    let (w, h) = graph.output_size(graph.last(), (64, 64));
+    assert!(w > 64 && h > 64, "a border: {w} × {h}");
+    r.set_display_size(w, h);
+    let mut shown = |clip: [bool; 2], end: Option<Clipped>| {
+        r.set_clip_warning(clip[0], clip[1]);
+        r.set_clipped_only(end);
+        r.render(&graph, graph.last(), Quality::Full);
+        let out = r.readback_display().unwrap().2;
+        (out, r.take_view_histogram(true).unwrap())
+    };
+    let (plain, counts) = shown([false; 2], None);
+    assert_eq!(plain[..3], [255; 3], "the frame is white");
+    assert_eq!((counts.highlights, counts.shadows), (1, 0));
+    for bins in &counts.channels {
+        assert_eq!(bins.iter().sum::<u32>(), 64 * 64, "the photo's pixels");
+    }
+    let (warned, _) = shown([true; 2], None);
+    let changed = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter().zip(b).filter(|(a, b)| a != b).count()
+    };
+    assert_eq!(changed(&plain, &warned), 1);
+    let (high, _) = shown([false; 2], Some(Clipped::Highlights));
+    let lit = high.as_chunks::<4>().0.iter().filter(|p| p[0] == 255);
+    assert_eq!(lit.count(), 1);
+}
+
+/// Setting a white or black point with Alt held: only the clipped pixels show, each channel on
+/// its own, the image back afterwards; a small render (the presets' pictures) never has it.
+#[test]
+fn only_the_clipped_pixels_show() {
+    let Some(gpu) = gpu() else { return };
+    // White, black, mid grey, and a red whose other channels are at the bottom.
+    let row: Vec<u8> = [[255u8; 3], [0; 3], [128; 3], [255, 0, 0]]
+        .iter()
+        .flat_map(|c| [c[0], c[1], c[2], 255])
+        .collect();
+    let source = SourceImage::from_rgba8("only", 4, 2, row.repeat(2));
+    let mut r = renderer(&gpu, &source);
+    r.set_display_size(4, 2);
+    let graph = Graph::default();
+    let shown = |r: &mut Renderer, end: Option<Clipped>| {
+        r.set_clipped_only(end);
+        r.render(&graph, None, Quality::Full);
+        r.readback_display().unwrap().2
+    };
+    let px = |v: &[u8], i: usize| [v[4 * i], v[4 * i + 1], v[4 * i + 2]];
+    let plain = shown(&mut r, None);
+    let high = shown(&mut r, Some(Clipped::Highlights));
+    assert_eq!([0, 1, 2].map(|i| px(&high, i)), [[255; 3], [0; 3], [0; 3]]);
+    let low = shown(&mut r, Some(Clipped::Shadows));
+    assert_eq!([0, 1, 2].map(|i| px(&low, i)), [[255; 3], [0; 3], [255; 3]]);
+    // Lit exactly where the clipping warning paints: something shows only if a channel is up
+    // at the top (red in sRGB is not, in the wider working space), black only if all are down.
+    assert_ne!(px(&low, 3), [0; 3]);
+    let small = r.render_small(&graph, None, 4).unwrap().2;
+    r.set_clipped_only(None);
+    assert_eq!(r.render_small(&graph, None, 4).unwrap().2, small);
+    assert_eq!(shown(&mut r, None), plain);
 }
 
 /// The crop tool's picture (`Graph::crop_view`): inside the crop's frame it is the edit itself,
@@ -1220,11 +1339,11 @@ fn settled_histogram_is_never_an_earlier_renders() {
     let at = |ev: f64| chain(&[(NodeKind::Exposure, &[("ev", ev.into())])]);
     let (dark, bright) = (at(0.0), at(1.5));
     r.render(&dark, dark.last(), Quality::Full);
-    let before = r.take_view_histogram(true).unwrap().bins;
+    let before = r.take_view_histogram(true).unwrap().channels;
     for unread in [Quality::Proxy, Quality::Full] {
         r.render(&dark, dark.last(), unread);
         r.render(&bright, bright.last(), Quality::Full);
-        let bins = r.take_view_histogram(true).unwrap().bins;
+        let bins = r.take_view_histogram(true).unwrap().channels;
         assert_ne!(bins, before, "{unread:?}");
     }
 }
@@ -1262,7 +1381,7 @@ fn mask_overlay_tints_the_viewer_only() {
         r.set_mask_overlay(overlay);
         r.render(g, g.last(), Quality::Full);
         let (dw, dh, px) = r.readback_display().unwrap();
-        let bins = r.take_view_histogram(true).unwrap().bins;
+        let bins = r.take_view_histogram(true).unwrap().channels;
         let output = r.readback_output(g, g.last(), Quality::Full);
         ((dw, dh, px), bins, output)
     };

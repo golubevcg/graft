@@ -12,7 +12,7 @@
    bright and says what it does, such as `Exp +0.35 · Whites −12`. A node you haven't used stays dim
    and does nothing.
 
-5. **Try a preset.** Click the card at the very top of the list and move the pointer over the names.
+5. **Try a preset.** Click the card outlined in teal at the top of the list and move the pointer over the names.
    Each one shows on your photo. Move away to cancel, or click to choose it.
 
    ![The preset list open, with one of the presets shown on the photo](images/presets.webp)
